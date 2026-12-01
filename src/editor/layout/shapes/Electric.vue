@@ -1,6 +1,7 @@
 <!-- src/editor/layout/shapes/Electric.vue -->
 <script setup lang="ts">
 import { computed, useId } from 'vue';
+import type { Rotation } from '@/types/editor';
 import {
     CELL_DESIGN,
     DRAG_BODY_OPACITY,
@@ -50,12 +51,14 @@ const props = withDefaults(
     defineProps<{
         /** 一格的像素大小；預設與佈局畫布一致 */
         gridSize?: number;
+        /** 設備旋轉角度，以 90° 為一單位 */
+        rotation?: Rotation;
         /** 被單擊選取 */
         selected?: boolean;
         /** 拖曳中 */
         dragging?: boolean;
     }>(),
-    { gridSize: 28, selected: false, dragging: false },
+    { gridSize: 28, rotation: 0, selected: false, dragging: false },
 );
 
 /** 設備的像素邊長（寬高相同） */
@@ -79,6 +82,9 @@ const outline = computed(() => {
 
 const outlineFill = computed(() => (props.selected ? SELECTED_COLOR : FILL));
 const outlineStroke = computed(() => (props.selected ? SELECTED_COLOR : STROKE));
+const iconRotation = computed(
+    () => `rotate(${props.rotation * 90} ${designSize / 2} ${designSize / 2})`,
+);
 </script>
 
 <template>
@@ -117,6 +123,7 @@ const outlineStroke = computed(() => (props.selected ? SELECTED_COLOR : STROKE))
                 :y="designSize / 2 - ICON_HEIGHT / 2"
                 :width="ICON_WIDTH"
                 :height="ICON_HEIGHT"
+                :transform="iconRotation"
                 :filter="props.selected ? `url(#${tintId})` : undefined"
                 :opacity="props.dragging ? 0.5 : 1"
             />

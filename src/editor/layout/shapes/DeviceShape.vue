@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed, useId } from 'vue';
 import { resolveMachineDef } from '@/data/machines';
+import type { Rotation } from '@/types/editor';
 import type { Machine } from '@/types/machine';
 import Electric from './Electric.vue';
 import {
@@ -127,6 +128,8 @@ const props = withDefaults(
         width?: number;
         /** 設備高度（格）；未傳則取機器資料 */
         height?: number;
+        /** 設備旋轉角度，以 90° 為一單位 */
+        rotation?: Rotation;
         /** 一格的像素大小；預設與佈局畫布一致 */
         gridSize?: number;
         /** 顯示名稱；查得到機器時以機器名稱為準 */
@@ -138,7 +141,7 @@ const props = withDefaults(
         /** 設備目前沒有接電（收到「未接電」訊號）時為 true，會顯示電池圖示 */
         unpowered?: boolean;
     }>(),
-    { gridSize: 28, dragging: false, selected: false, unpowered: false },
+    { gridSize: 28, rotation: 0, dragging: false, selected: false, unpowered: false },
 );
 
 /** 查到的機器定義；查不到時為 undefined（只畫外框與文字） */
@@ -158,6 +161,10 @@ const displayName = computed(() => machine.value?.name ?? props.label);
 
 const pixelWidth = computed(() => cellsW.value * props.gridSize);
 const pixelHeight = computed(() => cellsH.value * props.gridSize);
+const rotationTransform = computed(
+    () =>
+        `rotate(${props.rotation * 90} ${pixelWidth.value / 2} ${pixelHeight.value / 2})`,
+);
 /** 設計稿尺寸（單位：設計單位） */
 const designWidth = computed(() => cellsW.value * CELL_DESIGN);
 const designHeight = computed(() => cellsH.value * CELL_DESIGN);
@@ -399,7 +406,12 @@ const markers = computed(() => {
 </script>
 
 <template>
-    <g data-testid="device-shape" :data-dragging="props.dragging" :data-selected="props.selected">
+    <g
+        data-testid="device-shape"
+        :data-dragging="props.dragging"
+        :data-selected="props.selected"
+        :transform="rotationTransform"
+    >
         <!-- 供電樁類：整個交給 Electric.vue（圓形外框、中央圖示） -->
         <Electric
             v-if="isElectric"

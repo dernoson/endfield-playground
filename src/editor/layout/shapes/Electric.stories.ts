@@ -8,9 +8,14 @@ import Electric from './Electric.vue';
 const meta = {
     title: 'L3/Editor/Electric',
     component: Electric,
-    args: { gridSize: 28, selected: false, dragging: false },
+    args: { gridSize: 28, rotation: 0, selected: false, dragging: false },
     argTypes: {
         gridSize: { control: { type: 'range', min: 12, max: 72, step: 2 } },
+        rotation: {
+            control: { type: 'select' },
+            options: [0, 1, 2, 3],
+            description: '電力圖示旋轉角度：0／90／180／270 度',
+        },
         selected: { control: 'boolean', description: '被單擊選取' },
         dragging: { control: 'boolean', description: '拖曳中' },
     },
@@ -68,4 +73,10 @@ export const Selected: Story = {
 export const Dragging: Story = {
     name: '拖曳中',
     args: { dragging: true },
+};
+
+/** 電力圖示旋轉 90°，確認圖案方向隨 rotation 改變 */
+export const RotatedMachine: Story = {
+    name: '電力圖示旋轉：90°',
+    args: { rotation: 1 },
 };
