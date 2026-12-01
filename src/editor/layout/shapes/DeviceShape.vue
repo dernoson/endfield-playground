@@ -162,8 +162,7 @@ const displayName = computed(() => machine.value?.name ?? props.label);
 const pixelWidth = computed(() => cellsW.value * props.gridSize);
 const pixelHeight = computed(() => cellsH.value * props.gridSize);
 const rotationTransform = computed(
-    () =>
-        `rotate(${props.rotation * 90} ${pixelWidth.value / 2} ${pixelHeight.value / 2})`,
+    () => `rotate(${props.rotation * 90} ${pixelWidth.value / 2} ${pixelHeight.value / 2})`,
 );
 /** 設計稿尺寸（單位：設計單位） */
 const designWidth = computed(() => cellsW.value * CELL_DESIGN);
