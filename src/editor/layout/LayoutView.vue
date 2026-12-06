@@ -23,7 +23,8 @@ import { deviceSizeFromMachine, toDeviceFootprint } from '@/utils/layout/toFootp
 import { hitTestPortAt, type PortHitResult } from '@/utils/layout/portHitTest';
 import { collectPortAnchors } from '@/utils/layout/portAnchorIndex';
 import type { Direction, PipelineEndDirections } from '@/utils/layout/pipelineTiles';
-import type { Pipeline, PortDirection, PortRef } from '@/types/layout';
+import type { Pipeline, PipelineCellRef, PortDirection, PortRef } from '@/types/layout';
+import { pipelineCellsInOrder } from '@/utils/layout/pipelineSplit';
 import type { PortMedia, PortSide } from '@/types/machine';
 import { getMachineMode, type PortDef } from '@/types/machine';
 import { portPointOnMachine, resolveDisplayGrid, rotatePort } from '@/utils/portUtils';
@@ -72,6 +73,8 @@ interface CanvasGesture {
      * 其他方向照常拖設備；未移動放開為選取設備。其他情況為 null。
      */
     pendingPort: PortHitResult | null;
+    /** 按在空白（無埠、無設備）但有管線的格時，該格最上層的管線；未拖動放開時選取整條 */
+    pipelineId: string | null;
 }
 
 /** 單轉角折線先走的軸 */
@@ -435,6 +438,101 @@ const drawModeHint = computed(() => {
 const groupSelection = ref<ReadonlySet<string>>(new Set());
 /** 右鍵拖曳中的框選範圍；放開或取消時清空 */
 const selectionBox = ref<SelectionBox | null>(null);
+/**
+ * 選取的管線格：左鍵單擊管線選整條，右鍵框選只選框到的格。鍵為「管線 id:x,y」。
+ * 只在本畫布使用，不建 store；刪除時交給 L1 `removeLayoutSelection`。
+ */
+const pipelineSelection = ref<ReadonlyMap<string, PipelineCellRef>>(new Map());
+
+/** 每條管線依路徑順序展開的格；管線改變時重算，供命中、框選與選取有效性檢查共用 */
+const pipelineCellIndex = computed(() =>
+    layoutStore.pipelines.map((pipeline) => ({
+        pipeline,
+        cells: pipelineCellsInOrder(pipeline.waypoints),
+    })),
+);
+
+/**
+ * 管線格選取的比對鍵。
+ * @param cell 管線格
+ * @returns 「管線 id:x,y」
+ */
+function pipelineCellKey(cell: PipelineCellRef): string {
+    return `${cell.pipelineId}:${cell.x},${cell.y}`;
+}
+
+/**
+ * 把管線格清單轉成選取狀態（重複的格只留一筆）。
+ * @param cells 要選取的管線格
+ * @returns 新的選取 Map
+ */
+function toPipelineSelection(cells: Iterable<PipelineCellRef>): Map<string, PipelineCellRef> {
+    return new Map([...cells].map((cell) => [pipelineCellKey(cell), cell]));
+}
+
+/**
+ * 游標格上的管線：同格有管道與傳送帶時取上層的管道，同媒質則取後畫（較上層）的那條。
+ * @param position 游標所在格
+ * @returns 管線 id；該格沒有管線時為 null
+ */
+function pipelineAt(position: Position): string | null {
+    const hits = pipelineCellIndex.value
+        .filter(({ cells }) => cells.some((cell) => cell.x === position.x && cell.y === position.y))
+        .map(({ pipeline }) => pipeline);
+    const top = [...hits].reverse().find((pipeline) => pipeline.media === 'pipe') ?? hits.at(-1);
+    return top?.id ?? null;
+}
+
+/**
+ * 一條管線的全部格。
+ * @param pipelineId 管線 id
+ * @returns 管線格；找不到管線時為空陣列
+ */
+function pipelineCellsOf(pipelineId: string): PipelineCellRef[] {
+    const entry = pipelineCellIndex.value.find(({ pipeline }) => pipeline.id === pipelineId);
+    return (entry?.cells ?? []).map((cell) => ({ pipelineId, x: cell.x, y: cell.y }));
+}
+
+/**
+ * 框選範圍內的管線格（每條管線只取框到的格）。
+ * @param box 框選範圍（格，含邊界格）
+ * @returns 管線格，依管線順序
+ */
+function pipelineCellsInBox(box: SelectionBox): PipelineCellRef[] {
+    return pipelineCellIndex.value.flatMap(({ pipeline, cells }) =>
+        cells
+            .filter(
+                (cell) =>
+                    cell.x >= box.x &&
+                    cell.x < box.x + box.width &&
+                    cell.y >= box.y &&
+                    cell.y < box.y + box.height,
+            )
+            .map((cell) => ({ pipelineId: pipeline.id, x: cell.x, y: cell.y })),
+    );
+}
+
+/** 仍有效的選取格：管線被刪除、復原或改道後已不在線上的格自動排除 */
+const validPipelineSelection = computed(() => {
+    const current = toPipelineSelection(
+        pipelineCellIndex.value.flatMap(({ pipeline }) => pipelineCellsOf(pipeline.id)),
+    );
+    return [...pipelineSelection.value.values()].filter((cell) =>
+        current.has(pipelineCellKey(cell)),
+    );
+});
+
+/**
+ * 畫面上以藍色方塊標示的管線格（平面座標去重）：框選中顯示框內格，否則為目前選取。
+ */
+const highlightedPipelineCells = computed(() => {
+    const cells = selectionBox.value
+        ? pipelineCellsInBox(selectionBox.value)
+        : validPipelineSelection.value;
+    return [...new Map(cells.map((cell) => [`${cell.x},${cell.y}`, cell])).values()].map(
+        (cell) => ({ x: cell.x, y: cell.y }),
+    );
+});
 
 /** 外部改為單選某台時，結束群組選取 */
 watch(
@@ -599,14 +697,37 @@ onComboTriggered(
 );
 
 /**
- * 刪除目前選取的設備（框選群組則整組一次刪除、一次歷史），成功後清除選取。
- * 拖曳、拉線、平移工具與設定面板期間不執行；只刪設備，管線由 L1 保留為斷線。
- * 管線目前沒有選取狀態，因此管線刪除不在此處理。
+ * 刪除目前選取的設備與管線格，成功後清除選取。
+ * - 有選取的管線格時：連同選取的設備（群組或單選）交給 L1 `removeLayoutSelection`，一次歷史；
+ *   管線剩下的格由 L1 拆成多條
+ * - 只有設備時：框選群組整組一次刪除，否則刪單選的那台；管線由 L1 保留為斷線
+ * 拖曳、拉線、平移工具與設定面板期間不執行。
  * @example
- * deleteSelectedDevice();
+ * deleteSelection();
  */
-function deleteSelectedDevice(): void {
+function deleteSelection(): void {
     if (drag || editorStore.activeTool === 'pan' || keybindingStore.isSettingsPanelOpen) return;
+    const pipelineCells = validPipelineSelection.value;
+    if (pipelineCells.length > 0) {
+        rotationFeedback.value = null;
+        connectionFeedback.value = null;
+        /** 單選的設備已被移除時不一起送出，避免整批被 L1 判為 invalid */
+        const singleId = layoutStore.devices.find(
+            (entry) => entry.id === props.selectedDeviceId,
+        )?.id;
+        const deviceIds =
+            groupMembers.value.length > 1
+                ? groupMembers.value.map((member) => member.id)
+                : singleId
+                  ? [singleId]
+                  : [];
+        const result = layoutStore.removeLayoutSelection({ deviceIds, pipelineCells });
+        if (!result.ok) return;
+        pipelineSelection.value = new Map();
+        groupSelection.value = new Set();
+        if (deviceIds.length > 0) emit('select-device', null);
+        return;
+    }
     if (groupMembers.value.length > 1) {
         rotationFeedback.value = null;
         connectionFeedback.value = null;
@@ -625,7 +746,7 @@ function deleteSelectedDevice(): void {
 }
 
 /** 可設定的刪除鍵（預設 Delete），沿用既有 `deleteSelection` 動作 */
-onComboTriggered('deleteSelection', deleteSelectedDevice, { preventDefault: true });
+onComboTriggered('deleteSelection', deleteSelection, { preventDefault: true });
 
 /**
  * Backspace 固定也能刪除，不受鍵位設定影響（比照 `useShortcuts` 的固定 Escape）。
@@ -643,7 +764,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
     )
         return;
     event.preventDefault();
-    deleteSelectedDevice();
+    deleteSelection();
 });
 
 /**
@@ -1193,6 +1314,7 @@ function handlePointerDown(event: PointerEvent): void {
         rotationSteps: 0,
         lastCell: position,
         pendingPort,
+        pipelineId: kind === 'background' ? pipelineAt(position) : null,
     };
     captureTarget.setPointerCapture(event.pointerId);
 }
@@ -1379,8 +1501,12 @@ function handlePointerEnd(event: PointerEvent): void {
             if (!result.ok) rotationFeedback.value = '設備目前無法移動';
         } else if (drag.kind === 'select') {
             /** 右鍵單擊（未拖動）不改變選取 */
-            if (drag.moved && selectionBox.value)
+            if (drag.moved && selectionBox.value) {
                 applyBoxSelection(devicesInBox(selectionBox.value));
+                pipelineSelection.value = toPipelineSelection(
+                    pipelineCellsInBox(selectionBox.value),
+                );
+            }
         } else if (drag.kind !== 'pan' && !drag.moved) {
             const bounds = container.value?.querySelector('svg')?.getBoundingClientRect();
             const inside =
@@ -1390,7 +1516,11 @@ function handlePointerEnd(event: PointerEvent): void {
                 event.clientY >= bounds.top &&
                 event.clientY < bounds.bottom;
             if (inside) {
+                /** 單擊管線選整條；單擊設備或空白清掉管線選取 */
                 groupSelection.value = new Set();
+                pipelineSelection.value = toPipelineSelection(
+                    drag.pipelineId ? pipelineCellsOf(drag.pipelineId) : [],
+                );
                 emit('select-device', drag.deviceId);
             } else {
                 suppressPlacementClick = true;
@@ -1655,6 +1785,7 @@ function handleCellClick(position: Position): void {
             :device-drag-preview="deviceDragPreview"
             :selected-device-ids="highlightedDeviceIds"
             :selection-box="selectionBox"
+            :selected-pipeline-cells="highlightedPipelineCells"
             :placement-preview="placementPreview"
             :highlighted-port="highlightedPort"
             :connection-preview="connectionPreview"

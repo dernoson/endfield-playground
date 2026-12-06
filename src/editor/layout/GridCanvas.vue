@@ -49,6 +49,13 @@ interface Props {
     readonly selectedDeviceIds?: ReadonlySet<string>;
     /** 右鍵框選中的範圍（格，含邊界格）；只畫框，不判定選到哪些設備 */
     readonly selectionBox?: SelectionBox | null;
+    /** 被選取的管線格（平面座標，已去重）；每格畫藍色半透明方塊，不改管線本身外觀 */
+    readonly selectedPipelineCells?: readonly Readonly<{
+        /** 格 X */
+        x: number;
+        /** 格 Y */
+        y: number;
+    }>[];
     /** 每一格的像素尺寸 */
     cellSize?: number;
     /** 容器可用寬度，單位為像素 */
@@ -166,6 +173,7 @@ const props = withDefaults(defineProps<Props>(), {
     connectionPreview: null,
     connectionFeedback: null,
     modeHint: null,
+    selectedPipelineCells: () => [],
     ports: () => [],
     portRadius: 4,
     disconnectedPipelineEnds: () => [],
@@ -430,6 +438,20 @@ const renderedPipelines = computed(() =>
                     :cell-size="props.cellSize"
                     :start-direction="props.pipelineEnds?.get(pipeline.id)?.start"
                     :end-direction="props.pipelineEnds?.get(pipeline.id)?.end"
+                />
+                <!-- 選取的管線格：沿用框選色 #1CAEFD／#1BADFC，疊在管線上；不攔截事件 -->
+                <rect
+                    v-for="cell in props.selectedPipelineCells"
+                    :key="`${cell.x},${cell.y}`"
+                    data-selected-pipeline-cell
+                    :x="cell.x * props.cellSize"
+                    :y="cell.y * props.cellSize"
+                    :width="props.cellSize"
+                    :height="props.cellSize"
+                    class="pointer-events-none fill-[#1caefd] stroke-[#1badfc]"
+                    fill-opacity="0.35"
+                    stroke-width="1"
+                    vector-effect="non-scaling-stroke"
                 />
                 <!-- 拿取預覽：沿用拖曳的半透明外形與遮罩，可放為藍色、不可放為紅色；不攔截點擊 -->
                 <g
