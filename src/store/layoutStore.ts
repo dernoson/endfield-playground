@@ -25,6 +25,7 @@ import type { Rotation } from '@/types/editor';
 import type {
     DeviceTransform,
     LayoutIssues,
+    LayoutSelectionRemoval,
     LayoutSnapshot,
     PlacementResult,
     PlacedDevice,
@@ -41,6 +42,7 @@ import {
     positionFinite,
 } from '@/utils/layout/placementCheck';
 import { canConnect } from '@/utils/layout/connectRules';
+import { pipelineCellsInOrder, splitPipelineCells } from '@/utils/layout/pipelineSplit';
 import { useHistoryStore } from '@/store/historyStore';
 
 /**
@@ -528,6 +530,97 @@ export const useLayoutStore = defineStore('layout', () => {
     }
 
     /**
+     * 一次刪除選取的設備與管線格，整批一個歷史步驟。
+     * 每條管線扣掉被選的格，剩下的連續段各自成為一條管線：第一段沿用原 id，其餘給新 id
+     * （新 id 在寫入前產生，redo 結果一致）；全部扣光則整條移除。設備刪除後管線保留（可變成斷線）。
+     *
+     * 任一設備 id 找不到、不唯一或重複列出，任一管線 id 找不到或不唯一，
+     * 或指定的格不在該管線上時，整批不刪，回 invalid（`invalidIds` 列出相關設備或管線 id）。
+     * 兩者皆空時 no-op、不進歷史。
+     *
+     * @param selection 要刪的設備 uid 與管線格
+     * @example
+     * layout.removeLayoutSelection({
+     *     deviceIds: ['a'],
+     *     pipelineCells: [{ pipelineId: 'p1', x: 3, y: 0 }],
+     * })
+     */
+    function removeLayoutSelection(selection: LayoutSelectionRemoval): PlacementResult {
+        const { deviceIds, pipelineCells } = selection;
+        const invalidDeviceIds = deviceIds.filter(
+            (id, index) =>
+                deviceIds.indexOf(id) !== index ||
+                devices.value.filter((d) => d.id === id).length !== 1,
+        );
+        /** 依管線分組被選的格，同時檢查每格確實在該管線上 */
+        const cellsByPipeline = new Map<string, { x: number; y: number }[]>();
+        const invalidPipelineIds = new Set<string>();
+        for (const cell of pipelineCells) {
+            const matches = pipelines.value.filter((p) => p.id === cell.pipelineId);
+            const onPipeline =
+                matches.length === 1 &&
+                pipelineCellsInOrder(matches[0].waypoints).some(
+                    (point) => point.x === cell.x && point.y === cell.y,
+                );
+            if (!onPipeline) {
+                invalidPipelineIds.add(cell.pipelineId);
+                continue;
+            }
+            const cells = cellsByPipeline.get(cell.pipelineId) ?? [];
+            cells.push({ x: cell.x, y: cell.y });
+            cellsByPipeline.set(cell.pipelineId, cells);
+        }
+        if (invalidDeviceIds.length > 0 || invalidPipelineIds.size > 0) {
+            return {
+                ok: false,
+                reason: 'invalid',
+                invalidIds: [...new Set(invalidDeviceIds), ...invalidPipelineIds],
+            };
+        }
+        if (deviceIds.length === 0 && pipelineCells.length === 0) {
+            return { ok: true };
+        }
+
+        const removedDevices = new Set(deviceIds);
+        const devicesBefore = devices.value.map(cloneDevice);
+        const devicesAfter = devicesBefore.filter((d) => !removedDevices.has(d.id));
+        const pipelinesBefore = pipelines.value.map(clonePipeline);
+        /** 受影響的管線就地換成拆出的各段，維持原本的排列順序 */
+        const pipelinesAfter = pipelinesBefore.flatMap((pipeline) => {
+            const removedCells = cellsByPipeline.get(pipeline.id);
+            if (!removedCells) return [pipeline];
+            return splitPipelineCells(pipeline.waypoints, removedCells).map(
+                (waypoints, index): Pipeline => ({
+                    ...pipeline,
+                    id: index === 0 ? pipeline.id : crypto.randomUUID(),
+                    waypoints,
+                }),
+            );
+        });
+
+        const historyStore = useHistoryStore();
+        historyStore.execute({
+            id: crypto.randomUUID(),
+            type:
+                deviceIds.length === 0
+                    ? HistoryRecordType.MachineDisconnection
+                    : pipelineCells.length === 0
+                      ? HistoryRecordType.MachineDeletion
+                      : HistoryRecordType.Macro,
+            label: `佈局刪除 ${deviceIds.length} 台設備、${pipelineCells.length} 格管線`,
+            execute() {
+                devices.value = devicesAfter.map(cloneDevice);
+                pipelines.value = pipelinesAfter.map(clonePipeline);
+            },
+            undo() {
+                devices.value = devicesBefore.map(cloneDevice);
+                pipelines.value = pipelinesBefore.map(clonePipeline);
+            },
+        });
+        return { ok: true };
+    }
+
+    /**
      * 設定源設備的主要產出物與速率（V16／W1011-A0／C5）。
      *
      * 寫入 {@link PlacedDevice.primaryOutput}／{@link PlacedDevice.sourceRatePerMin}；進歷史。  \
@@ -664,6 +757,13 @@ export const useLayoutStore = defineStore('layout', () => {
          * @param id 管線 uid
          */
         removePipeline,
+        /**
+         * 一次刪除選取的設備與管線格，整批一個歷史步驟；管線剩下的連續段各自成為一條
+         * （第一段沿用原 id）。任一 id 或格不合法時整批不刪；兩者皆空時 no-op。
+         *
+         * @param selection 要刪的設備 uid 與管線格
+         */
+        removeLayoutSelection,
         /**
          * 設定源設備的主要產出物與速率（V16／W1011-A0／C5）。
          *

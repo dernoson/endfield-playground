@@ -149,6 +149,28 @@ export interface DeviceTransform {
 }
 
 /**
+ * 管線上的一格（平面座標），供 `layoutStore.removeLayoutSelection` 指定要刪的管線格。
+ */
+export interface PipelineCellRef {
+    /** 管線 uid */
+    pipelineId: string;
+    /** 格 X */
+    x: number;
+    /** 格 Y */
+    y: number;
+}
+
+/**
+ * `layoutStore.removeLayoutSelection` 的輸入：一次刪除的設備與管線格。
+ */
+export interface LayoutSelectionRemoval {
+    /** 要刪除的設備 uid */
+    deviceIds: readonly string[];
+    /** 要刪除的管線格；同一條管線剩下的格依連續性拆成多條 */
+    pipelineCells: readonly PipelineCellRef[];
+}
+
+/**
  * 佈局整體檢查結果；**同時**帶所有類別的問題
  *
  * 單一操作用 {@link PlacementResult}（一次一個 reason 就夠）；  \
