@@ -489,6 +489,7 @@ function updateDevicePreview(cell: Position): void {
 /**
  * 使用既有可設定快捷鍵（預設 R）順時針旋轉 90 度：
  * - 按住左鍵拖設備時：轉手上的設備（群組則整組繞按住的格轉），放開時與位移一起提交
+ * - 工具列拿取中：轉拿取預覽，落子時套用（游標格仍為左上角）
  * - 有框選群組時：整組繞外框中心旋轉，一次歷史
  * - 否則旋轉單選的設備（左上角不動，沿用原行為）
  * 拉線、平移與設定面板期間不執行，輸入框過濾由共用鍵盤層負責。
@@ -505,6 +506,11 @@ onComboTriggered(
             drag.moved = true;
             suppressPlacementClick = true;
             updateDevicePreview(drag.lastCell);
+            return;
+        }
+        /** 工具列拿取中：只轉預覽，落子時套用 */
+        if (armedMachineId.value) {
+            placementRotation.value = ((placementRotation.value + 1) % 4) as Rotation;
             return;
         }
         rotationFeedback.value = null;
@@ -1203,6 +1209,14 @@ watch(keyPanning, (held) => {
 /** 工具列與畫布共享的真機器落子意圖 */
 const { armedMachineId, disarm } = usePlacementIntent();
 
+/** 工具列拿取中按旋轉鍵累積的旋轉（0–3）；只在本畫布使用，不進 store */
+const placementRotation = ref<Rotation>(0);
+
+/** 換拿另一台、放下或解除拿取時歸 0，每次拿取都從未旋轉開始 */
+watch(armedMachineId, () => {
+    placementRotation.value = 0;
+});
+
 /**
  * 拿取中的佔格預覽：游標所在格為設備左上角，與點擊落子使用同一格。
  * 以 L1 `canPlaceDevice` 預檢標示能否放下；只供顯示，不寫 store。
@@ -1216,11 +1230,13 @@ const placementPreview = computed(() => {
     /** offset 與 zoom 透過 screenToCell 成為依賴，縮放平移後自動重算 */
     const position = pointerCell(pointer);
     if (!position) return null;
+    const rotation = placementRotation.value;
     return {
         machineType,
         position,
+        rotation,
         valid: canPlaceDevice(
-            { machineType, position, rotation: 0 },
+            { machineType, position, rotation },
             { devices: layoutStore.devices, pipelines: layoutStore.pipelines },
         ).ok,
     };
@@ -1242,8 +1258,9 @@ function handleCellClick(position: Position): void {
     const machine = getMachineById(machineType);
     if (!machine) return;
 
+    const rotation = placementRotation.value;
     const precheck = canPlaceDevice(
-        { machineType, position, rotation: 0 },
+        { machineType, position, rotation },
         { devices: layoutStore.devices, pipelines: layoutStore.pipelines },
     );
     if (!precheck.ok) return;
@@ -1252,7 +1269,7 @@ function handleCellClick(position: Position): void {
         id: crypto.randomUUID(),
         machineType,
         position,
-        rotation: 0,
+        rotation,
         label: machine.name,
     });
     if (!placement.ok) return;

@@ -75,6 +75,8 @@ interface Props {
         readonly machineType: string;
         /** 預覽左上角格，與點擊落子使用同一格 */
         readonly position: Readonly<Position>;
+        /** 拿取中按旋轉鍵累積的旋轉（0–3）；佔格框用旋轉後寬高 */
+        readonly rotation: Rotation;
         /** 容器以 L1 預檢判定能否放下；false 時改以紅色標示 */
         readonly valid: boolean;
     } | null;
@@ -294,13 +296,19 @@ const deviceSizes = computed(() => {
     return result;
 });
 
-/** 拿取預覽的外形尺寸（格）；機型查不到時不畫預覽 */
-const placementSize = computed<RenderedDeviceSize | null>(() => {
-    const machineType = props.placementPreview?.machineType;
-    const machine = machineType ? getMachineById(machineType) : undefined;
-    if (!machine) return null;
+/** 拿取預覽的外形尺寸（格）：原始寬高交給 DeviceShape，旋轉後寬高給遮罩；機型查不到時不畫預覽 */
+const placementSize = computed<RenderedDeviceFootprint | null>(() => {
+    const preview = props.placementPreview;
+    const machine = preview ? getMachineById(preview.machineType) : undefined;
+    if (!preview || !machine) return null;
     const size = deviceSizeFromMachine(machine);
-    return { width: size.x, height: size.y };
+    const display = resolveDisplayGrid(size.x, size.y, preview.rotation);
+    return {
+        width: size.x,
+        height: size.y,
+        displayWidth: display.widthCells,
+        displayHeight: display.heightCells,
+    };
 });
 
 /**
@@ -432,12 +440,13 @@ const renderedPipelines = computed(() =>
                         :machine-type="props.placementPreview.machineType"
                         :width="placementSize.width"
                         :height="placementSize.height"
+                        :rotation="props.placementPreview.rotation"
                         :grid-size="props.cellSize"
                         :dragging="true"
                     />
                     <rect
-                        :width="placementSize.width * props.cellSize"
-                        :height="placementSize.height * props.cellSize"
+                        :width="placementSize.displayWidth * props.cellSize"
+                        :height="placementSize.displayHeight * props.cellSize"
                         :class="props.placementPreview.valid ? 'fill-sky-400' : 'fill-red-500'"
                         :fill-opacity="props.placementPreview.valid ? 0.25 : 0.35"
                     />
