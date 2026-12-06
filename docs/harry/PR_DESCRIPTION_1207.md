@@ -1,0 +1,83 @@
+# PR Description 草稿：拿取旋轉、E／Q 畫線、管線選取、埠熱區（`dev/cake1207`）
+
+以下內容可直接複製進 GitHub PR 描述欄。
+
+---
+
+## Summary
+
+分支 `dev/cake1207` → `master`。自 `dev/cake1130_integration`（`7da8ae1`，#102）切出，**請在 #102 合入後再 review**，否則 diff 會連 #102 一起顯示。工單外，依使用者 2026-12-06 指示（W1207 週總表發出後再對檔案歸屬）。
+
+四項功能：
+
+- **埠點擊範圍：** 由埠圓點 4px 改為以埠為中心、邊長一格的正方形（一半在設備外、一半在設備內）。按在設備內那半格時，依按住後的動作決定：
+    - 不動放開：選取設備
+    - 移動方向朝埠的外側：從該埠拉線
+    - 其他方向：拖動設備
+- **工具列拿取時按 R 旋轉：** 預覽隨之旋轉（佔格框用旋轉後寬高），落子套用該旋轉。換拿、放下或解除時歸 0；游標格仍是設備左上角
+- **E／Q 畫線模式：** E 為傳送帶、Q 為管道（可在快捷鍵設定改鍵）。
+    - **進出：** 同鍵再按、或按 Esc 離開，按另一鍵切換；進入時解除工具列拿取，拿取機器時離開
+    - **畫線：** 左鍵從任一格拖到另一格，畫一個轉角的正交折線，先走拖曳起始方向的軸
+    - **吸附：** 按在同媒質輸出埠熱區時起點吸附該埠，放在同媒質輸入埠熱區時終點吸附；其餘為自由端
+    - **翻轉轉角：** 拖曳中按 R 翻轉；從埠拉線時也可以按 R。從埠拉線翻轉後若會穿過兩端設備，沿用原路徑並提示
+    - **提交：** 走 `addPipeline`，可 Ctrl+Z；起訖同格不建立。畫面頂欄下方顯示模式提示
+- **管線選取與刪除：**
+    - **選取：** 左鍵單擊管線選整條（命中順序：埠 → 設備 → 管線；同格有管道與傳送帶時選上層管道）；右鍵框選時，框內設備照舊，管線只選框到的格。選取格以藍色半透明方塊標示
+    - **刪除：** Delete／Backspace 一次刪除被選設備與管線格，一次歷史；同一條管線剩下的段各自成為一條，斷開的端點照常顯示斷線警示
+
+## 變更檔案
+
+| 層 | 檔案 | 變更 |
+|----|------|------|
+| L1 | `src/utils/layout/portHitTest.ts` | `hitTestPortAt` 新增選項 `hitShape: 'circle' \| 'square'`（預設 circle，既有呼叫不變） |
+| L1 | `src/store/keybindingStore.ts` | 新增 `drawBelt`（E）、`drawPipe`（Q），類別 canvas |
+| L1 | `src/utils/layout/pipelineSplit.ts`（新） | `splitPipelineCells`：管線扣掉指定格後剩下的連續段；`pipelineCellsInOrder` |
+| L1 | `src/store/layoutStore.ts`、`src/types/layout.ts` | 新增 `removeLayoutSelection({ deviceIds, pipelineCells })` 與型別 `PipelineCellRef`／`LayoutSelectionRemoval` |
+| L2 | `src/editor/layout/LayoutView.vue` | 方形埠熱區與設備內半格判定、拿取旋轉、畫線模式、R 翻轉轉角、管線選取與刪除 |
+| L2 | `src/editor/layout/GridCanvas.vue` | 拿取預覽帶 `rotation`；新增 `modeHint`、`selectedPipelineCells` |
+| 文件 | `docs/harry/PLAN_dragRotateBeltPipeSelection.md`（新）、本檔 | 計畫 |
+
+測試：`portHitTest.test.ts`（方形熱區 3 項）、`keybindingStore.test.ts`（E／Q 預設、預設鍵位不衝突）、`pipelineSplit.test.ts`（新）、`layoutStore.batch.test.ts`（`removeLayoutSelection` 7 項）。
+
+## 改到其他人的檔案（請各位 review）
+
+| 誰 | 檔案 | 改了什麼 |
+|----|------|----------|
+| dernoson（L1） | `portHitTest.ts` | 新增 `hitShape` 選項；square 以 `max(|dx|, |dy|) ≤ 半徑` 判定，多埠同時命中仍取歐氏距離最近者 |
+| dernoson（L1） | `layoutStore.ts`、`types/layout.ts`、`pipelineSplit.ts`（新） | 新增 `removeLayoutSelection`。每條管線扣掉被選的格，剩下的連續段第一段沿用原 id、其餘給新 id（寫入前產生，redo 一致）；任一 id 或格不合法時整批不刪、回 invalid；兩者皆空時 no-op。L2 不自組 mutation，故補此 action |
+| dernoson（L1） | `keybindingStore.ts` | 新增兩個動作，設定介面自動列出 |
+| MBD | `GridCanvas.vue` | `placementPreview.rotation`；`modeHint`（中性底色，頂欄下方置中）；`selectedPipelineCells`（沿用框選色 `#1CAEFD`／`#1BADFC`，35% 底） |
+
+## 風險
+
+1. **設備內的埠熱區：** 1×1 設備四邊的熱區會蓋滿整台，在設備上按下後要靠移動方向判斷拉線或拖設備；朝外側斜拖時可能和預期不同
+2. **Esc 攔截：** 畫線模式中，Esc 以 window 捕獲階段攔下並停止傳遞（`useShortcuts` 的 `openSettings` 先註冊，冒泡階段搶不到）。只在畫線模式且設定面板未開時攔截
+3. **管線 id 變動：** 刪除管線中段後，後段是新 id；有依管線 id 記錄狀態的地方（目前沒有）要注意
+
+## 範圍外／待決定
+
+- 移動或旋轉選取的管線格（本輪只做刪除）；管線選取不進 store
+- 畫線不繞障礙物（與既有拉線一致）
+- P 鍵（`toggleConnectTool`）在正式畫布沒有作用，未清理
+- 管線選取、畫線模式提示在設計稿上的樣子沒有找到，目前自定；待 paper 確認
+
+## 已知問題（未改）
+
+- `GridCanvas` 的紅色錯誤回饋（`connectionFeedback`）在畫布左上 `top-3 left-3`，畫布鋪滿整個視窗，被頂欄標題蓋住，看不到拒絕原因。模式提示已另放頂欄下方，錯誤回饋的位置待決定
+
+## 驗證
+
+- `pnpm type-check`／`pnpm lint-check`／`pnpm format-check`／`pnpm test`：全過（66 個測試檔、1146 個測試）
+- Edge 在 `pnpm dev` 實測，console 無錯誤：
+  - 埠熱區：設備外半格直接拉線、設備內半格往外拉線、往內拖動設備、點一下選取
+  - 拿取旋轉：灌裝機 6×4 按 R 後預覽 4×6，落子 rotation 為 1，再拿取歸 0
+  - 畫線：E／Q 進出與切換、Esc 離開且不開快捷鍵設定、自由線、R 翻轉、吸附兩台分流器的埠（連線 A→B）、Q 模式接到傳送帶埠被拒、Ctrl+Z、拿取機器離開模式；從埠拉線按 R 翻轉
+  - 選取：單擊選整條、交疊處選管道、單擊空白或設備清除、框選逐格、Delete 拆段、Ctrl+Z 還原、框住設備＋管線一次刪除與一次復原
+
+## 對應文件
+
+| 文件 | 連結 |
+|------|------|
+| 計畫 | [PLAN_dragRotateBeltPipeSelection.md](./PLAN_dragRotateBeltPipeSelection.md) |
+| 前置 PR | #102（`dev/cake1130_integration`） |
+| 設計稿對照 | [FIGMA_MAPPING.md](./FIGMA_MAPPING.md)（落子預覽 `2570:424`、框選 `2570:421`） |
