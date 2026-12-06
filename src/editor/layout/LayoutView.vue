@@ -24,6 +24,7 @@ import { hitTestPortAt, type PortHitResult } from '@/utils/layout/portHitTest';
 import { collectPortAnchors } from '@/utils/layout/portAnchorIndex';
 import type { Direction, PipelineEndDirections } from '@/utils/layout/pipelineTiles';
 import type { Pipeline, PortDirection, PortRef } from '@/types/layout';
+import type { PortSide } from '@/types/machine';
 import { getMachineMode, type PortDef } from '@/types/machine';
 import { portPointOnMachine, resolveDisplayGrid, rotatePort } from '@/utils/portUtils';
 import { canConnect, describeConnectFailure } from '@/utils/layout/connectRules';
@@ -63,6 +64,11 @@ interface CanvasGesture {
     rotationSteps: number;
     /** 最近一次換算到的游標格；按旋轉鍵時用它重算預覽 */
     lastCell: Position;
+    /**
+     * 在設備內按到埠熱區時暫存的埠：跨過拖曳門檻時移動方向朝埠的外側就改為拉線，
+     * 其他方向照常拖設備；未移動放開為選取設備。其他情況為 null。
+     */
+    pendingPort: PortHitResult | null;
 }
 
 /** 右鍵框選範圍（格，含邊界格） */
@@ -800,9 +806,12 @@ function pointerPortPosition(event: Pick<PointerEvent, 'clientX' | 'clientY'>) {
     };
 }
 
+/** 埠熱區半邊長（格）：以埠圓點為中心的一整格（使用者 12-06 指定） */
+const PORT_HIT_HALF_CELLS = 0.5;
+
 /**
- * 呼叫 L1 命中判定，依使用者要求將範圍限制在可見圓點內。
- * 半徑與展示層共用；方向偏好只用於等距決勝，不會略過不合法方向。
+ * 呼叫 L1 命中判定；熱區為以埠圓點為中心、邊長一格的正方形，一半在設備外、一半在設備內。
+ * 方向偏好只用於等距決勝，不會略過不合法方向。
  * @param event 指標的 CSS 螢幕座標
  * @param prefer 起拖偏好 output，落點偏好 input
  * @returns L1 命中結果；畫布外或熱區未命中時回 null
@@ -810,12 +819,12 @@ function pointerPortPosition(event: Pick<PointerEvent, 'clientX' | 'clientY'>) {
  * const hit = portAt({ clientX: 200, clientY: 180 }, 'output');
  */
 function portAt(event: Pick<PointerEvent, 'clientX' | 'clientY'>, prefer: 'input' | 'output') {
-    /** SVG 已換算成連續格，使用相同倍率將可見圓點半徑轉成格單位。 */
     const point = pointerPortPosition(event);
     return point
         ? hitTestPortAt(point, layoutStore.devices, undefined, {
               prefer,
-              hitRadiusCells: PORT_DOT_RADIUS_PX / (cellSize * zoom.value),
+              hitRadiusCells: PORT_HIT_HALF_CELLS,
+              hitShape: 'square',
           })
         : null;
 }
@@ -887,8 +896,12 @@ function handlePointerDown(event: PointerEvent): void {
 
     const boxSelect = event.button === 2;
     const explicitPan = !boxSelect && (event.button === 1 || editorStore.activeTool === 'pan');
-    const port = explicitPan || boxSelect ? null : portAt(event, 'output');
-    const device = explicitPan || boxSelect || port ? undefined : deviceAt(position);
+    const hitPort = explicitPan || boxSelect ? null : portAt(event, 'output');
+    const deviceUnder = explicitPan || boxSelect ? undefined : deviceAt(position);
+    /** 埠熱區有一半在設備內：按在設備內時先當拖設備，跨過門檻再依游標位置決定（見 pendingPort） */
+    const pendingPort = hitPort && deviceUnder ? hitPort : null;
+    const port = pendingPort ? null : hitPort;
+    const device = port ? undefined : deviceUnder;
     const kind = boxSelect
         ? 'select'
         : explicitPan
@@ -932,6 +945,7 @@ function handlePointerDown(event: PointerEvent): void {
         members,
         rotationSteps: 0,
         lastCell: position,
+        pendingPort,
     };
     captureTarget.setPointerCapture(event.pointerId);
 }
@@ -963,6 +977,24 @@ function handlePointerMove(event: PointerEvent): void {
         drag.moved =
             (event.clientX - drag.startX) ** 2 + (event.clientY - drag.startY) ** 2 >=
             DRAG_THRESHOLD_SQUARED;
+        if (drag.moved && drag.pendingPort) {
+            const source = drag.pendingPort;
+            drag.pendingPort = null;
+            /** 跨過門檻時的移動方向朝埠所在邊的外側：改從該埠拉線；其他方向照常拖設備 */
+            if (
+                movesOutward(source.side, event.clientX - drag.startX, event.clientY - drag.startY)
+            ) {
+                drag.kind = 'connection';
+                drag.members = [];
+                connectionDraft.value = {
+                    source,
+                    clientX: event.clientX,
+                    clientY: event.clientY,
+                    pipelineId: crypto.randomUUID(),
+                };
+                return;
+            }
+        }
     }
     if (drag.kind === 'pan' || (drag.kind === 'background' && drag.moved)) {
         suppressPlacementClick = true;
@@ -984,6 +1016,28 @@ function handlePointerMove(event: PointerEvent): void {
         if (!cell) return;
         updateDevicePreview(cell);
     }
+}
+
+/**
+ * 判斷一段螢幕位移是否朝埠所在邊的外側：沿該邊法線的分量為正，且大於等於沿邊方向的分量。
+ * 用於設備內按到埠熱區時區分「往外拉線」與「拖動設備」。
+ * @param side 埠旋轉後所在的邊
+ * @param dx 螢幕 X 位移（px，向右為正）
+ * @param dy 螢幕 Y 位移（px，向下為正）
+ * @returns 朝外時為 true
+ * @example
+ * movesOutward('right', 6, 1); // true
+ */
+function movesOutward(side: PortSide, dx: number, dy: number): boolean {
+    const [normal, along] =
+        side === 'right'
+            ? [dx, dy]
+            : side === 'left'
+              ? [-dx, dy]
+              : side === 'bottom'
+                ? [dy, dx]
+                : [-dy, dx];
+    return normal > 0 && normal >= Math.abs(along);
 }
 
 /**
