@@ -29,6 +29,8 @@ interface Props {
     readonly highlightedPort?: Readonly<PortRef> | null;
     /** 容器提供的錯誤訊息；本元件只顯示，不決定規則或觸發提交。 */
     readonly connectionFeedback?: string | null;
+    /** 容器提供的模式操作提示（如畫線模式）；中性樣式，與錯誤訊息分開顯示 */
+    readonly modeHint?: string | null;
     /** 本地 draft 的連續格座標與合法狀態；只畫預覽，不將它當作正式管線。 */
     readonly connectionPreview?: {
         /** 尚未提交的線，座標直接表示視覺位置，不額外加半格。 */
@@ -163,6 +165,7 @@ const props = withDefaults(defineProps<Props>(), {
     highlightedPort: null,
     connectionPreview: null,
     connectionFeedback: null,
+    modeHint: null,
     ports: () => [],
     portRadius: 4,
     disconnectedPipelineEnds: () => [],
@@ -571,6 +574,14 @@ const renderedPipelines = computed(() =>
             class="pointer-events-none absolute top-3 left-3 rounded bg-red-950/90 px-3 py-2 text-sm text-red-100"
         >
             {{ props.connectionFeedback }}
+        </p>
+        <!-- 模式提示：畫布頂部置中、頂欄下方，中性樣式以免看成錯誤。 -->
+        <p
+            v-if="props.modeHint"
+            data-mode-hint
+            class="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 rounded bg-neutral-900/90 px-3 py-2 text-sm whitespace-nowrap text-neutral-100"
+        >
+            {{ props.modeHint }}
         </p>
     </div>
 </template>
