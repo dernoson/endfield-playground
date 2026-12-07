@@ -23,6 +23,7 @@
     - **延伸：** 按在同媒質管線的自由端（首格或末格且沒接埠）起拖時延伸該線。從末格延伸時新段接在下游；從首格延伸時新段是上游（物料流向原線），終點改吸附輸出埠。起點優先序：輸出埠 > 自由端 > 一般格
     - **接合：** 放開在另一條同媒質管線的自由端時併成一條，方向須一致（尾接頭、頭接尾），沿用被延伸那條的 id。一般畫線放在另一條的頭等於從那條的頭延伸。方向相衝（尾接尾、頭接頭、一般畫線放在另一條的尾）與成環被拒，提示「兩條線方向相反，無法接合」
     - **提交：** 新線走 `addPipeline`，延伸與接合走新的 `extendPipeline`，皆一次歷史、可 Ctrl+Z（接合的 undo 還原兩條原線）；整條只有一格時不建立。畫面頂欄下方顯示模式提示
+    - **預覽：** 拖曳中以對應媒質（傳送帶／管道）的圖塊、50% 不透明度顯示將建立的格，兩端接埠時畫成進出埠的彎道；不合法時每格鋪紅色（同拿取預覽的不可放色）。延伸與接合只畫新的格。從埠拉線命中目標埠後同樣顯示圖塊，尚未命中時仍為虛線跟隨游標
     - **從埠拉線（非 E／Q 模式）按 R：** 維持翻轉轉角（先橫後直 ↔ 先直後橫）；翻轉後若會穿過兩端設備，沿用原路徑並提示
 - **管線選取與刪除：**
     - **選取：** 左鍵單擊管線選整條（命中順序：埠 → 設備 → 管線；同格有管道與傳送帶時選上層管道）；右鍵框選時，框內設備照舊，管線只選框到的格。選取格以藍色半透明方塊標示
@@ -38,7 +39,7 @@
 | L1 | `src/store/layoutStore.ts`、`src/types/layout.ts` | 新增 `removeLayoutSelection({ deviceIds, pipelineCells })` 與型別 `PipelineCellRef`／`LayoutSelectionRemoval`；新增 `extendPipeline({ id, at, path, mergeWith? })` 與型別 `PipelineEnd`／`PipelineExtension` |
 | L1 | `src/utils/layout/pipelineJoin.ts`（新） | `joinPipelinePath`：從頭或尾延伸、可再接另一條的端點，回傳壓縮後的 waypoints；方向相衝或自交回 null。`pipelineSplit.ts` 的 `compressCells` 改為 export 共用 |
 | L2 | `src/editor/layout/LayoutView.vue` | 方形埠熱區與設備內半格判定、拿取旋轉、畫線模式（R 轉折點、自由端延伸與接合）、從埠拉線 R 翻轉轉角、管線選取與刪除 |
-| L2 | `src/editor/layout/GridCanvas.vue` | 拿取預覽帶 `rotation`；新增 `modeHint`、`selectedPipelineCells` |
+| L2 | `src/editor/layout/GridCanvas.vue` | 拿取預覽帶 `rotation`；新增 `modeHint`、`selectedPipelineCells`；`connectionPreview` 新增 `pipeline`（有值時以 `PipelineShape` 50% 不透明度畫圖塊） |
 | 文件 | `docs/harry/PLAN_dragRotateBeltPipeSelection.md`（新）、`docs/harry/PLAN_drawBendExtend.md`（新）、本檔 | 計畫 |
 
 測試：`portHitTest.test.ts`（方形熱區 3 項）、`keybindingStore.test.ts`（E／Q 預設、預設鍵位不衝突）、`pipelineSplit.test.ts`（新）、`layoutStore.batch.test.ts`（`removeLayoutSelection` 7 項、`extendPipeline` 6 項）、`pipelineJoin.test.ts`（新，16 項）。
@@ -51,7 +52,7 @@
 | dernoson（L1） | `layoutStore.ts`、`types/layout.ts`、`pipelineSplit.ts`（新） | 新增 `removeLayoutSelection`。每條管線扣掉被選的格，剩下的連續段第一段沿用原 id、其餘給新 id（寫入前產生，redo 一致）；任一 id 或格不合法時整批不刪、回 invalid；兩者皆空時 no-op。L2 不自組 mutation，故補此 action |
 | dernoson（L1） | `layoutStore.ts`、`types/layout.ts`、`pipelineJoin.ts`（新）、`pipelineSplit.ts` | 新增 `extendPipeline`：從管線自由端延伸，可同時接上另一條的自由端，一次歷史。接合後沿用被延伸的 id、被併入的刪除。id 不合法、接自己、媒質不同、端點接著埠、方向相衝、自交、違反 `canConnect` 回 invalid；重疊回 overlap。改 waypoints 原本沒有 L1 action，刪再加會變兩筆歷史，故補此 action。`compressCells` 改為 export |
 | dernoson（L1） | `keybindingStore.ts` | 新增兩個動作，設定介面自動列出 |
-| MBD | `GridCanvas.vue` | `placementPreview.rotation`；`modeHint`（中性底色，頂欄下方置中）；`selectedPipelineCells`（沿用框選色 `#1CAEFD`／`#1BADFC`，35% 底） |
+| MBD | `GridCanvas.vue` | `placementPreview.rotation`；`modeHint`（中性底色，頂欄下方置中）；`selectedPipelineCells`（沿用框選色 `#1CAEFD`／`#1BADFC`，35% 底）；`connectionPreview.pipeline`（拖曳預覽改畫半透明圖塊，`PipelineShape` 本身未改） |
 
 ## 風險
 
@@ -66,7 +67,7 @@
 - 畫線不繞障礙物（與既有拉線一致）
 - 拖曳中撤銷單一轉折點、從管線中段拉出分支（遊戲需分流器）、一般模式從埠拉線的轉折點
 - P 鍵（`toggleConnectTool`）在正式畫布沒有作用，未清理
-- 管線選取、畫線模式提示在設計稿上的樣子沒有找到，目前自定；待 paper 確認
+- 管線選取、畫線模式提示、拖曳預覽的不透明度（目前 50%）在設計稿上沒有找到（FIGMA_MAPPING 無對應），目前自定；待 paper 確認
 
 ## 已知問題（未改）
 
@@ -80,6 +81,7 @@
   - 拿取旋轉：灌裝機 6×4 按 R 後預覽 4×6，落子 rotation 為 1，再拿取歸 0
   - 畫線：E／Q 進出與切換、Esc 離開且不開快捷鍵設定、自由線、吸附兩台分流器的埠（連線 A→B）、Q 模式接到傳送帶埠被拒、Ctrl+Z、拿取機器離開模式；從埠拉線按 R 翻轉
   - 轉折點：一次拖曳兩個轉折（`10,5 14,5 14,8 18,8`）、起點未移動時按 R 不動作、折返被判重疊、Ctrl+Z
+  - 預覽圖塊：自由線兩個轉折、折返標紅、尾接頭只畫新格、從頭延伸箭頭流向原線、Q 管道素材、從埠拉線命中前為虛線、命中後為圖塊
   - 延伸與接合：從尾延伸、從頭延伸（新段在上游）、尾接頭併成一條且 Ctrl+Z 還原兩條、尾接尾被拒並提示、一般畫線（含轉折）放在另一條的頭併入、從頭延伸吸附分流器輸出埠（連線成立）、Q 模式按在傳送帶端點另建管道
   - 選取：單擊選整條、交疊處選管道、單擊空白或設備清除、框選逐格、Delete 拆段、Ctrl+Z 還原、框住設備＋管線一次刪除與一次復原
 
