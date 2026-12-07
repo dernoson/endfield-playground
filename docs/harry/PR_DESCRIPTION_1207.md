@@ -41,6 +41,7 @@
 | L2 | `src/editor/layout/LayoutView.vue` | 方形埠熱區與設備內半格判定、拿取旋轉、畫線模式（R 轉折點、自由端延伸與接合）、從埠拉線併入同一套畫線（移除舊拉線分支）、管線選取與刪除 |
 | L2 | `src/editor/layout/GridCanvas.vue` | 拿取預覽帶 `rotation`；新增 `modeHint`、`selectedPipelineCells`；`connectionPreview` 改為 `{ invalid, pipeline }`，以 `PipelineShape` 50% 不透明度畫圖塊（拿掉 `points` 與虛線） |
 | 文件 | `docs/harry/PLAN_dragRotateBeltPipeSelection.md`（新）、`docs/harry/PLAN_drawBendExtend.md`（新）、本檔 | 計畫 |
+| 文件 | `docs/harry/FIGMA_MAPPING.md` | §3 補上管線拖曳預覽、管線格選取（稿內沒有，暫定值）；§5 待決事項第 7 項 |
 
 測試：`portHitTest.test.ts`（方形熱區 3 項）、`keybindingStore.test.ts`（E／Q 預設、預設鍵位不衝突）、`pipelineSplit.test.ts`（新）、`layoutStore.batch.test.ts`（`removeLayoutSelection` 7 項、`extendPipeline` 6 項）、`pipelineJoin.test.ts`（新，16 項）。
 
@@ -64,9 +65,11 @@
 
 ## 範圍外／待決定
 
+- **與既有 L1 的重疊（刻意保留）：** LayoutView 的 `singleBendPath` 與 `buildConnectionWaypoints` 是同一段 L 形邏輯（約 10 行），但 L1 版依埠所在邊選軸、無法指定任意軸；`compressCells` 與 `buildPipelinePolyline` 的轉角都在找轉角點，但接合需要逐格清單。若要共用，可在 `buildConnectionWaypoints` 加可選的先走軸參數，請 dernoson 決定
+
 - 移動或旋轉選取的管線格（本輪只做刪除）；管線選取不進 store
 - 畫線不繞障礙物（與既有拉線一致）
-- 拖曳中撤銷單一轉折點、從管線中段拉出分支（遊戲需分流器）、一般模式從埠拉線的轉折點
+- 拖曳中撤銷單一轉折點、從管線中段拉出分支（遊戲需分流器）、從輸入埠往上游反向拉線（目前會被判方向錯誤）
 - P 鍵（`toggleConnectTool`）在正式畫布沒有作用，未清理
 - 管線選取、畫線模式提示、拖曳預覽的不透明度（目前 50%）在設計稿上沒有找到（FIGMA_MAPPING 無對應），目前自定；待 paper 確認
 

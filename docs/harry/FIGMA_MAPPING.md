@@ -1,6 +1,6 @@
 # Figma 設計稿 ↔ 程式元件對照表
 
-**最後更新：** 2026-12-05（harry 整理，對照結果已經使用者逐項確認；同日併入 shirone #101、toby `dev/toby`、goodmorning `dev/GoodMorning` 後重新比對，差異見 §6）
+**最後更新：** 2026-12-07（harry 補上管線拖曳預覽與選取的稿缺項目；12-05 整理的對照已經使用者逐項確認，同日併入 shirone #101、toby `dev/toby`、goodmorning `dev/GoodMorning` 後重新比對，差異見 §6）
 **用途：** 實作或修改 UI 前，先在這裡找到對應的 Figma frame，再照稿取數值與動畫。稿與程式對不上時，到 Discord 問 paper，不要自己補設計。
 
 ---
@@ -92,7 +92,9 @@ W1130 由 paper（P1 稿）與 shirone（S1 程式）處理。`src/editor/source
 | `Electric.vue`（供電樁） | `2573:543` Electric：90px 圓形＋540×540 `Area`（供電範圍）；`2783:1078` 加上選取 highlight | |
 | `PipelineShape.vue` | `2913:109` conveyor（直段 `2783:843` 等、彎段 `2783:933` 等）；管道 `3253:196` 等；異常 `3253:159`、`3539:132`、`3253:186`；素材圖塊 `3417:123`／`3417:139`／`3417:153`／`3417:165`（Default／click） | 圖塊選取狀態切換 0.1s |
 | 物流設備 | `2570:231` converger、`2570:386` Belt bridge、`2570:307` pipe splitter | W1130 goodmorning 補物流圖 |
-| 框選 | `2570:421` Select（540×225） | 尚未實作，不在本週範圍 |
+| 框選 | `2570:421` Select（540×225） | 右鍵框選已於 `dev/cake1207` 實作，選取色沿用此稿 |
+| 管線拖曳預覽（拉線／E／Q 畫線） | 稿內沒有 | `dev/cake1207` 暫以 `PipelineShape` 圖塊 50% 不透明度顯示，不合法時每格鋪紅 35%（同落子預覽不可放色）；待 paper 確認 |
+| 管線格選取 | 稿內沒有 | `dev/cake1207` 暫以框選色 `#1CAEFD`／`#1BADFC` 35% 方塊疊在格上；待 paper 確認 |
 
 ---
 
@@ -113,6 +115,7 @@ W1130 由 paper（P1 稿）與 shirone（S1 程式）處理。`src/editor/source
 | 4 | 10/26 後新增 frame 的文字與動畫 | 需重新匯出設計稿資料後補上 |
 | 5 | `DeviceShape` 旋轉契約（goodmorning 與 MBD 兩版） | 待 dernoson 決定 |
 | 6 | 畫布與整體深色主題 | 沒有工單 |
+| 7 | 管線拖曳預覽不透明度、管線格選取樣式、畫線模式提示的位置與樣式 | 稿內沒有；`dev/cake1207` 暫定（預覽 50%），待 paper 確認 |
 
 ---
 

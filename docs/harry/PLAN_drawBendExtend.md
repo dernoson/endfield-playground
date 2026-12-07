@@ -11,7 +11,7 @@
 | L2 | `src/editor/layout/LayoutView.vue` | 畫線中 R 改為轉折點；按在自由端點起拖改為延伸；放開在另一條自由端點時接合 |
 | 測試 | `src/__tests__/` | 接合純函式、`extendPipeline` |
 
-**不動：** L3 元件、`GridCanvas.vue`（預覽沿用 `connectionPreview`）、一般模式從埠拉線的 R（維持翻轉轉角，使用者決定）。
+**不動：** L3 元件。（原列的 `GridCanvas.vue` 與「一般模式從埠拉線的 R 維持翻轉」已由 §7 追加改掉）
 
 ## 2. 既有介面盤點
 
@@ -32,7 +32,7 @@
   - 本段 `firstAxis` 歸 null，下一段依離開新固定點時位移較大的軸決定
   - 游標格與上一個固定點同格時不動作
 - 候選路徑＝`fixed` ＋ 目前這段；預覽、預檢、提交流程不變（`canConnect`、`assessInvolving`、`addPipeline`）
-- 畫線模式移除 `bendFlipped`；一般模式從埠拉線照舊翻轉
+- 畫線模式移除 `bendFlipped`；一般模式從埠拉線照舊翻轉（後由 §7 取代：從埠拉線也改用轉折點，`bendFlipped` 整個移除）
 - 模式提示改為「R 加轉折點」
 - 拖曳中不提供撤銷單一轉折點（使用者決定）；放棄用 Esc，提交後用 Ctrl+Z
 
@@ -77,7 +77,8 @@ extendPipeline({
 
 - 從管線中段拉出分支（遊戲需分流器）
 - 拖曳中撤銷轉折點
-- 一般模式從埠拉線的轉折點
+- ~~一般模式從埠拉線的轉折點~~（§7 已納入）
+- 從輸入埠往上游反向拉線
 - 自動尋路繞開障礙
 
 ## 5. 驗證
@@ -90,7 +91,7 @@ extendPipeline({
 
 ## 6. 使用者決策（2026-12-07）
 
-1. R 轉折點只在 E／Q 畫線模式；一般模式從埠拉線維持翻轉轉角
+1. ~~R 轉折點只在 E／Q 畫線模式；一般模式從埠拉線維持翻轉轉角~~（12-07 稍後改為從埠拉線也與畫線相同，見 §7）
 2. 拖曳中不提供撤銷轉折點
 3. 改管線 waypoints 的 L1 action 由 harry 補，PR 告知 dernoson
 4. 延伸時放在另一條同媒質自由端點上：接合成一條
@@ -100,3 +101,11 @@ extendPipeline({
 - **從設備埠拉線改與 E／Q 畫線完全相同：** 一般模式按在埠熱區（設備外那半格，或設備內那半格往外拖）時，以該埠媒質開始同一套畫線草稿（`startLineDraft`）。預覽、R 轉折點、放開在空白成自由端、吸附輸入埠、放在自由線的頭併入都一樣
 - 舊的從埠拉線分支（`connectionDraft`、`connectionCandidate`、R 翻轉、穿過端點設備時改走兩設備間空隙）移除；L1 `connectionWaypoints.ts` 仍供 dev 頁使用，不動
 - 拖曳預覽改為對應媒質的半透明圖塊（50%，FIGMA_MAPPING 無對應值，待 paper 確認）；GridCanvas `connectionPreview` 拿掉 `points` 與虛線
+
+## 8. 既有程式碼盤點（2026-12-07，使用者詢問是否重造輪子）
+
+- **轉折點：** L1 沒有拖曳中加轉折點的程式；轉折點是手勢狀態（`lineDraft.fixed`＋目前這段），留在 L2，L1 只收到最後的 waypoints
+- **延伸與接合：** 加 `extendPipeline` 前，store 沒有任何改既有管線 waypoints 的 action，`joinPipelinePath` 也沒有前例
+- **重疊之一：** LayoutView 的 `singleBendPath`（12-06 為 E／Q 寫）與 L1 `buildConnectionWaypoints`（`connectionWaypoints.ts`）是同一段 L 形邏輯，約 10 行。L1 版依埠所在邊選先走的軸，沒有任意指定軸的參數，畫線需要依拖曳方向決定，故保留
+- **重疊之二：** `compressCells`（`pipelineSplit.ts`）與 `buildPipelinePolyline` 的 `corners`（`pipelinePolyline.ts`）都在找轉角點；前者吃逐格清單，接合時本來就要逐格做自交檢查與去掉接點重複格，故保留
+- **決定（使用者同意）：** 兩處都不改。若之後要共用，乾淨做法是 `buildConnectionWaypoints` 加可選的先走軸參數、刪掉 `singleBendPath`（屬 L1 變更，要告知 dernoson）
