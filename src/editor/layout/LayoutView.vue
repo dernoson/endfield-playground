@@ -23,8 +23,16 @@ import { deviceSizeFromMachine, toDeviceFootprint } from '@/utils/layout/toFootp
 import { hitTestPortAt, type PortHitResult } from '@/utils/layout/portHitTest';
 import { collectPortAnchors } from '@/utils/layout/portAnchorIndex';
 import type { Direction, PipelineEndDirections } from '@/utils/layout/pipelineTiles';
-import type { Pipeline, PipelineCellRef, PortDirection, PortRef } from '@/types/layout';
+import type {
+    Pipeline,
+    PipelineCellRef,
+    PipelineEnd,
+    PipelineExtension,
+    PortDirection,
+    PortRef,
+} from '@/types/layout';
 import { pipelineCellsInOrder } from '@/utils/layout/pipelineSplit';
+import { joinPipelinePath } from '@/utils/layout/pipelineJoin';
 import type { PortMedia, PortSide } from '@/types/machine';
 import { getMachineMode, type PortDef } from '@/types/machine';
 import { portPointOnMachine, resolveDisplayGrid, rotatePort } from '@/utils/portUtils';
@@ -396,6 +404,8 @@ const lineDraft = ref<{
     fixed: Position[];
     /** 起點吸附的輸出埠；預覽從該埠圓點起線。未吸附為 null */
     startPort: PortRef | null;
+    /** 按在同媒質管線的自由端起拖時為該線與端點，放開時延伸它；一般畫線為 null */
+    extend: { id: string; at: PipelineEnd } | null;
     /** 最近指標的 CSS X 座標 */
     clientX: number;
     /** 最近指標的 CSS Y 座標 */
@@ -429,13 +439,13 @@ const canvasFeedback = computed(
         connectionCandidate.value?.notice ??
         null,
 );
-/** 畫線模式中的操作提示（中性樣式，與錯誤回饋分開顯示）；一般模式為 null */
+/** 畫線模式中的操作提示（中性樣式，與錯誤回饋分開顯示），含延伸與轉折點的用法；一般模式為 null */
 const drawModeHint = computed(() => {
     const media = drawMedia.value;
     if (!media) return null;
     const combo = keybindingStore.resolvedCombo(media === 'belt' ? 'drawBelt' : 'drawPipe');
     const rotateCombo = keybindingStore.resolvedCombo('rotateDevice');
-    return `${media === 'belt' ? '傳送帶' : '管道'}模式：拖曳畫線（${rotateCombo} 在游標處加轉折點），再按 ${combo} 或 Esc 結束`;
+    return `${media === 'belt' ? '傳送帶' : '管道'}模式：拖曳畫線，從線端拖曳可延伸（${rotateCombo} 在游標處加轉折點），再按 ${combo} 或 Esc 結束`;
 });
 
 /**
@@ -1013,13 +1023,42 @@ const connectionCandidate = computed(() => {
     return { pipeline, ok: check.ok, message: check.message, notice };
 });
 
-/** 畫線模式拖曳中游標命中的同媒質輸入埠；終點吸附到其外側錨點 */
+/**
+ * 畫線模式拖曳中游標命中的同媒質埠；終點吸附到其外側錨點。
+ * 一般畫線與從尾端延伸時找輸入埠；從頭端延伸時新段是上游，改找輸出埠。
+ */
 const drawTargetPort = computed(() => {
     const draft = lineDraft.value;
     if (!draft) return null;
-    const hit = portAt(draft, 'input');
-    return hit && hit.portType === 'input' && hit.media === draft.media ? hit : null;
+    const wanted = draft.extend?.at === 'start' ? 'output' : 'input';
+    const hit = portAt(draft, wanted);
+    return hit && hit.portType === wanted && hit.media === draft.media ? hit : null;
 });
+
+/**
+ * 某格上同媒質管線的自由端（首格或末格且沒接埠）。單格管線首末同格時當作末格。
+ * @param cell 要查的格
+ * @param media 媒質；不同媒質的管線在不同層，不算
+ * @param excludeId 略過的管線 id（延伸中的那條本身）
+ * @returns 管線 id 與哪一端；沒有時為 null
+ */
+function freePipelineEndAt(
+    cell: Readonly<Position>,
+    media: PortMedia,
+    excludeId: string | null,
+): { id: string; at: PipelineEnd } | null {
+    for (const { pipeline, cells } of pipelineCellIndex.value) {
+        if (pipeline.media !== media || pipeline.id === excludeId || cells.length === 0) continue;
+        const connection = layoutStore.connections.find((c) => c.pipelineId === pipeline.id);
+        const first = cells[0];
+        const last = cells[cells.length - 1];
+        if (!connection?.to && last.x === cell.x && last.y === cell.y)
+            return { id: pipeline.id, at: 'end' };
+        if (!connection?.from && first.x === cell.x && first.y === cell.y)
+            return { id: pipeline.id, at: 'start' };
+    }
+    return null;
+}
 
 /**
  * 畫線中目前這段的終點格：游標命中同媒質輸入埠時為其外側錨點，否則為游標格；z 依媒質。
@@ -1073,29 +1112,92 @@ function addDrawBend(): void {
 }
 
 /**
- * 畫線模式的候選自由線：固定路徑（起點與各轉折點）接上目前這段到終點格（或吸附的輸入埠錨點）。
+ * 延伸或接合的預檢：以 L1 同一套幾何算出接合後的整條，排除原本的兩條再做語意與碰撞預檢。
+ * @param extension 要交給 `extendPipeline` 的內容
+ * @param media 媒質
+ * @returns 是否可行與拒絕原因
+ */
+function precheckExtension(
+    extension: PipelineExtension,
+    media: PortMedia,
+): { ok: boolean; message: string | null } {
+    const base = layoutStore.pipelines.find((p) => p.id === extension.id);
+    const other = extension.mergeWith
+        ? layoutStore.pipelines.find((p) => p.id === extension.mergeWith?.id)
+        : undefined;
+    if (!base || (extension.mergeWith && !other)) return { ok: false, message: '管線已不存在' };
+    const waypoints = joinPipelinePath(
+        base.waypoints,
+        extension.at,
+        extension.path,
+        other && extension.mergeWith
+            ? { waypoints: other.waypoints, at: extension.mergeWith.at }
+            : undefined,
+    );
+    if (!waypoints) return { ok: false, message: '管線路徑與現有設備或管線重疊' };
+    const joined: Pipeline = { id: base.id, media, waypoints };
+    const layout = layoutForPrecheck();
+    const rest = layout.pipelines.filter((p) => p.id !== base.id && p.id !== other?.id);
+    const semantic = canConnect(joined, { devices: layout.devices, pipelines: rest });
+    if (!semantic.ok) return { ok: false, message: describeConnectFailure(semantic) };
+    const placement = assessInvolving(layout.devices, [...rest, joined], new Set([joined.id]));
+    return {
+        ok: placement.ok,
+        message: placement.ok ? null : describePlacementFailure(placement),
+    };
+}
+
+/**
+ * 畫線模式的候選：固定路徑（起點與各轉折點）接上目前這段到終點格（或吸附的埠錨點）。
+ * - 從既有線的自由端起拖：延伸該線；放開在另一條同媒質自由端時接合（方向須一致）
+ * - 一般畫線放開在另一條的頭：等於從那條的頭延伸；放在另一條的尾：方向相衝
+ * - 其餘：新增一條自由線
  * 接到埠的一端由 L1 `canConnect` 檢查方向與媒質，再以 `assessInvolving` 預檢碰撞
  * （折返造成的自交也在此被判為重疊）。整條只有一格時為 null（不建立）。
+ * `path` 為本次畫出的路徑（供預覽），`commit` 呼叫對應的 L1 高階 action。
  */
 const drawCandidate = computed(() => {
     const draft = lineDraft.value;
     const end = drawEndCell.value;
     if (!draft || !end) return null;
-    const waypoints = drawPathTo(draft, end);
-    if (waypoints.length < 2) return null;
-    const pipeline: Pipeline = { id: draft.pipelineId, media: draft.media, waypoints };
+    const path = drawPathTo(draft, end);
+    if (path.length < 2) return null;
+    const mergeTarget = drawTargetPort.value
+        ? null
+        : freePipelineEndAt(end, draft.media, draft.extend?.id ?? null);
+    const reject = (message: string) => ({ path, ok: false, message, commit: null });
+
+    /** 延伸或接合：交給 `extendPipeline` */
+    let extension: PipelineExtension | null = null;
+    if (draft.extend) {
+        if (mergeTarget && mergeTarget.at === draft.extend.at)
+            return reject('兩條線方向相反，無法接合');
+        extension = { ...draft.extend, path, mergeWith: mergeTarget ?? undefined };
+    } else if (mergeTarget) {
+        if (mergeTarget.at === 'end') return reject('兩條線方向相反，無法接合');
+        /** 新段流向對方的頭：等於從對方的頭往回延伸 */
+        extension = { id: mergeTarget.id, at: 'start', path: [...path].reverse() };
+    }
+    if (extension) {
+        const request = extension;
+        const check = precheckExtension(request, draft.media);
+        return { path, ...check, commit: () => layoutStore.extendPipeline(request) };
+    }
+
+    const pipeline: Pipeline = { id: draft.pipelineId, media: draft.media, waypoints: path };
     const layout = layoutForPrecheck();
     const semantic = canConnect(pipeline, layout);
-    if (!semantic.ok) return { pipeline, ok: false, message: describeConnectFailure(semantic) };
+    if (!semantic.ok) return reject(describeConnectFailure(semantic) ?? '無法連接');
     const placement = assessInvolving(
         layout.devices,
         [...layout.pipelines, pipeline],
         new Set([pipeline.id]),
     );
     return {
-        pipeline,
+        path,
         ok: placement.ok,
         message: placement.ok ? null : describePlacementFailure(placement),
+        commit: () => layoutStore.addPipeline(pipeline),
     };
 });
 
@@ -1112,7 +1214,7 @@ const drawPreview = computed(() => {
     return {
         points: [
             ...(startPoint ? [startPoint] : []),
-            ...candidate.pipeline.waypoints.map((point) => ({
+            ...candidate.path.map((point) => ({
                 x: point.x + 0.5,
                 y: point.y + 0.5,
             })),
@@ -1338,10 +1440,13 @@ function handlePointerDown(event: PointerEvent): void {
             ? portAnchors.value.find((entry) => samePort(entry.ref, snapPort))
             : undefined;
         const start = anchor ?? position;
+        /** 起點優先序：同媒質輸出埠 > 同媒質管線的自由端 > 一般格 */
+        const extend = anchor ? null : freePipelineEndAt(position, drawingMedia, null);
         lineDraft.value = {
             media: drawingMedia,
             fixed: [{ x: start.x, y: start.y, z: drawingMedia === 'pipe' ? 1 : 0 }],
             startPort: anchor && snapPort ? snapPort : null,
+            extend,
             clientX: event.clientX,
             clientY: event.clientY,
             legStartX: event.clientX,
@@ -1518,8 +1623,8 @@ function handlePointerEnd(event: PointerEvent): void {
         if (drag.kind === 'draw') {
             /** 起訖同格沒有候選，不建立；其餘交由 L1 action 做最後檢查並建立歷史 */
             const candidate = drawCandidate.value;
-            if (candidate?.ok) {
-                const result = layoutStore.addPipeline(candidate.pipeline);
+            if (candidate?.ok && candidate.commit) {
+                const result = candidate.commit();
                 if (!result.ok)
                     connectionFeedback.value =
                         result.reason === 'overlap'
