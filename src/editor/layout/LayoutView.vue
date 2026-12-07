@@ -389,22 +389,29 @@ const drawMedia = ref<PortMedia | null>(null);
 const lineDraft = ref<{
     /** 按下時的畫線媒質，拖曳中切換模式不影響本條 */
     media: PortMedia;
-    /** 起點格：按在同媒質輸出埠熱區時為該埠的外側錨點，否則為按下的格 */
-    start: Position;
+    /**
+     * 已固定的路徑（含起點、z 已依媒質設定）：首點為起點格（按在同媒質輸出埠熱區時為該埠的外側錨點），
+     * 之後每按一次旋轉鍵就把游標格接上成為新的轉折點。
+     */
+    fixed: Position[];
     /** 起點吸附的輸出埠；預覽從該埠圓點起線。未吸附為 null */
     startPort: PortRef | null;
     /** 最近指標的 CSS X 座標 */
     clientX: number;
     /** 最近指標的 CSS Y 座標 */
     clientY: number;
-    /** 跨過拖曳門檻時位移較大的軸，決定折線先走哪一軸；未跨門檻為 null */
+    /** 目前這段開始時（按下或上一個轉折點）的 CSS X 座標，用來判定本段先走哪一軸 */
+    legStartX: number;
+    /** 目前這段開始時的 CSS Y 座標 */
+    legStartY: number;
+    /** 本段跨過拖曳門檻時位移較大的軸，決定先走哪一軸；未跨門檻為 null */
     firstAxis: BendAxis | null;
     /** 本地識別供碰撞預檢，提交後成為正式管線 id */
     pipelineId: string;
 } | null>(null);
 /**
- * 本次拉線或畫線手勢中按旋轉鍵翻轉轉角的狀態（先橫後直 ↔ 先直後橫）；
- * 每次按下開始新手勢時歸 false。
+ * 本次從埠拉線手勢中按旋轉鍵翻轉轉角的狀態（先橫後直 ↔ 先直後橫）；
+ * 每次按下開始新手勢時歸 false。畫線模式改用轉折點，不讀此值。
  */
 const bendFlipped = ref(false);
 /** 非彈窗回饋，顯示 L1 拒絕原因；下一次手勢開始時清除。 */
@@ -428,7 +435,7 @@ const drawModeHint = computed(() => {
     if (!media) return null;
     const combo = keybindingStore.resolvedCombo(media === 'belt' ? 'drawBelt' : 'drawPipe');
     const rotateCombo = keybindingStore.resolvedCombo('rotateDevice');
-    return `${media === 'belt' ? '傳送帶' : '管道'}模式：拖曳畫線（${rotateCombo} 翻轉轉角），再按 ${combo} 或 Esc 結束`;
+    return `${media === 'belt' ? '傳送帶' : '管道'}模式：拖曳畫線（${rotateCombo} 在游標處加轉折點），再按 ${combo} 或 Esc 結束`;
 });
 
 /**
@@ -640,7 +647,8 @@ function updateDevicePreview(cell: Position): void {
 /**
  * 使用既有可設定快捷鍵（預設 R）順時針旋轉 90 度：
  * - 按住左鍵拖設備時：轉手上的設備（群組則整組繞按住的格轉），放開時與位移一起提交
- * - 從埠拉線或畫線中：翻轉折線轉角（先橫後直 ↔ 先直後橫）
+ * - 從埠拉線中：翻轉折線轉角（先橫後直 ↔ 先直後橫）
+ * - E／Q 畫線中：在游標格加轉折點，之後從該格繼續畫
  * - 工具列拿取中：轉拿取預覽，落子時套用（游標格仍為左上角）
  * - 有框選群組時：整組繞外框中心旋轉，一次歷史
  * - 否則旋轉單選的設備（左上角不動，沿用原行為）
@@ -652,9 +660,14 @@ onComboTriggered(
     () => {
         if (editorStore.activeTool === 'pan' || keybindingStore.isSettingsPanelOpen) return;
         if (drag) {
-            /** 從埠拉線或畫線中：翻轉轉角，提交時沿用翻轉後的路徑 */
-            if (drag.kind === 'connection' || drag.kind === 'draw') {
+            /** 從埠拉線中：翻轉轉角，提交時沿用翻轉後的路徑 */
+            if (drag.kind === 'connection') {
                 bendFlipped.value = !bendFlipped.value;
+                return;
+            }
+            /** 畫線中：在游標格加轉折點 */
+            if (drag.kind === 'draw') {
+                addDrawBend();
                 return;
             }
             if (drag.kind !== 'device') return;
@@ -1009,31 +1022,68 @@ const drawTargetPort = computed(() => {
 });
 
 /**
- * 畫線模式的候選自由線：起點為按下的格（或吸附的輸出埠錨點），終點為游標格（或吸附的輸入埠錨點），
- * 單轉角先走拖曳起始方向的軸，按旋轉鍵翻轉。接到埠的一端由 L1 `canConnect` 檢查方向與媒質，
- * 再以 `assessInvolving` 預檢碰撞。起訖同格時為 null（不建立）。
+ * 畫線中目前這段的終點格：游標命中同媒質輸入埠時為其外側錨點，否則為游標格；z 依媒質。
+ * @returns 終點格；未畫線或游標在畫布外時為 null
  */
-const drawCandidate = computed(() => {
+const drawEndCell = computed((): Position | null => {
     const draft = lineDraft.value;
     if (!draft) return null;
     const endPort = drawTargetPort.value;
     const endAnchor = endPort
         ? portAnchors.value.find((entry) => samePort(entry.ref, endPort))
         : undefined;
-    const endCell = endAnchor ?? pointerCell(draft);
-    if (!endCell) return null;
+    const cell = endAnchor ?? pointerCell(draft);
+    if (!cell) return null;
     /** 與從埠拉線相同：belt 在地面層，pipe 在上層 */
-    const z = draft.media === 'pipe' ? 1 : 0;
-    const first = { x: draft.start.x, y: draft.start.y, z };
-    const last = { x: endCell.x, y: endCell.y, z };
-    if (first.x === last.x && first.y === last.y) return null;
-    const baseAxis: BendAxis = draft.firstAxis ?? 'x';
-    const axis: BendAxis = bendFlipped.value ? (baseAxis === 'x' ? 'y' : 'x') : baseAxis;
-    const pipeline: Pipeline = {
-        id: draft.pipelineId,
-        media: draft.media,
-        waypoints: singleBendPath(first, last, axis),
+    return { x: cell.x, y: cell.y, z: draft.media === 'pipe' ? 1 : 0 };
+});
+
+/**
+ * 已固定路徑接上目前這段（上一個固定點 → 終點格，單轉角先走本段起始方向的軸）。
+ * @param draft 畫線草稿
+ * @param end 目前這段的終點格
+ * @returns 完整路徑；終點與上一個固定點同格時即為固定路徑本身
+ */
+function drawPathTo(draft: NonNullable<typeof lineDraft.value>, end: Position): Position[] {
+    const last = draft.fixed[draft.fixed.length - 1];
+    if (last.x === end.x && last.y === end.y) return draft.fixed.map((point) => ({ ...point }));
+    return [
+        ...draft.fixed.map((point) => ({ ...point })),
+        ...singleBendPath(last, end, draft.firstAxis ?? 'x').slice(1),
+    ];
+}
+
+/**
+ * 畫線中按旋轉鍵：把目前這段接進固定路徑，游標格成為新的轉折點；下一段的先走軸重新判定。
+ * 游標格與上一個固定點同格（尚未拉出新段）時不動作。
+ */
+function addDrawBend(): void {
+    const draft = lineDraft.value;
+    const end = drawEndCell.value;
+    if (!draft || !end) return;
+    const last = draft.fixed[draft.fixed.length - 1];
+    if (last.x === end.x && last.y === end.y) return;
+    lineDraft.value = {
+        ...draft,
+        fixed: drawPathTo(draft, end),
+        legStartX: draft.clientX,
+        legStartY: draft.clientY,
+        firstAxis: null,
     };
+}
+
+/**
+ * 畫線模式的候選自由線：固定路徑（起點與各轉折點）接上目前這段到終點格（或吸附的輸入埠錨點）。
+ * 接到埠的一端由 L1 `canConnect` 檢查方向與媒質，再以 `assessInvolving` 預檢碰撞
+ * （折返造成的自交也在此被判為重疊）。整條只有一格時為 null（不建立）。
+ */
+const drawCandidate = computed(() => {
+    const draft = lineDraft.value;
+    const end = drawEndCell.value;
+    if (!draft || !end) return null;
+    const waypoints = drawPathTo(draft, end);
+    if (waypoints.length < 2) return null;
+    const pipeline: Pipeline = { id: draft.pipelineId, media: draft.media, waypoints };
     const layout = layoutForPrecheck();
     const semantic = canConnect(pipeline, layout);
     if (!semantic.ok) return { pipeline, ok: false, message: describeConnectFailure(semantic) };
@@ -1287,12 +1337,15 @@ function handlePointerDown(event: PointerEvent): void {
         const anchor = snapPort
             ? portAnchors.value.find((entry) => samePort(entry.ref, snapPort))
             : undefined;
+        const start = anchor ?? position;
         lineDraft.value = {
             media: drawingMedia,
-            start: anchor ? { x: anchor.x, y: anchor.y, z: position.z } : position,
+            fixed: [{ x: start.x, y: start.y, z: drawingMedia === 'pipe' ? 1 : 0 }],
             startPort: anchor && snapPort ? snapPort : null,
             clientX: event.clientX,
             clientY: event.clientY,
+            legStartX: event.clientX,
+            legStartY: event.clientY,
             firstAxis: null,
             pipelineId: crypto.randomUUID(),
         };
@@ -1342,10 +1395,10 @@ function handlePointerMove(event: PointerEvent): void {
         };
         return;
     }
-    /** 畫線：跨過門檻時記下位移較大的軸，之後轉角方向不再隨游標翻動（只能按旋轉鍵翻轉） */
+    /** 畫線：本段跨過門檻時記下位移較大的軸，之後本段轉角方向不再隨游標翻動 */
     if (drag.kind === 'draw' && lineDraft.value) {
-        const dx = event.clientX - drag.startX;
-        const dy = event.clientY - drag.startY;
+        const dx = event.clientX - lineDraft.value.legStartX;
+        const dy = event.clientY - lineDraft.value.legStartY;
         const firstAxis =
             lineDraft.value.firstAxis ??
             (dx ** 2 + dy ** 2 >= DRAG_THRESHOLD_SQUARED
