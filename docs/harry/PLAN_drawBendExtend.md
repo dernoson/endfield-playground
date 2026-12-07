@@ -94,3 +94,9 @@ extendPipeline({
 2. 拖曳中不提供撤銷轉折點
 3. 改管線 waypoints 的 L1 action 由 harry 補，PR 告知 dernoson
 4. 延伸時放在另一條同媒質自由端點上：接合成一條
+
+## 7. 追加（2026-12-07，使用者指示，取代決策 1）
+
+- **從設備埠拉線改與 E／Q 畫線完全相同：** 一般模式按在埠熱區（設備外那半格，或設備內那半格往外拖）時，以該埠媒質開始同一套畫線草稿（`startLineDraft`）。預覽、R 轉折點、放開在空白成自由端、吸附輸入埠、放在自由線的頭併入都一樣
+- 舊的從埠拉線分支（`connectionDraft`、`connectionCandidate`、R 翻轉、穿過端點設備時改走兩設備間空隙）移除；L1 `connectionWaypoints.ts` 仍供 dev 頁使用，不動
+- 拖曳預覽改為對應媒質的半透明圖塊（50%，FIGMA_MAPPING 無對應值，待 paper 確認）；GridCanvas `connectionPreview` 拿掉 `points` 與虛線
