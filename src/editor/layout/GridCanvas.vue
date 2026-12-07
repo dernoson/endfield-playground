@@ -11,7 +11,8 @@ import { resolveDisplayGrid } from '@/utils/portUtils';
 import WarningIcon from '@/components/WarningIcon/Index.vue';
 import DeviceShape from './shapes/DeviceShape.vue';
 import PipelineShape from './shapes/PipelineShape.vue';
-import type { PipelineEndDirections } from '@/utils/layout/pipelineTiles';
+import type { Direction, PipelineEndDirections } from '@/utils/layout/pipelineTiles';
+import { pipelineCellsInOrder } from '@/utils/layout/pipelineSplit';
 
 /** GridCanvas 的唯讀輸入資料 */
 interface Props {
@@ -42,6 +43,20 @@ interface Props {
         }>[];
         /** 非法目標時改以紅色顯示，避免彈窗中斷手勢。 */
         readonly invalid: boolean;
+        /**
+         * 已能換算成整數格路徑時的管線預覽；有值時改以對應媒質的半透明圖塊顯示，不畫 `points` 折線。
+         * 只含本次新畫的格（延伸或接合時不含與既有管線共用的端點格）。
+         */
+        readonly pipeline?: {
+            /** 媒質，決定傳送帶或管道素材 */
+            readonly media: PortMedia;
+            /** 軸對齊的格路徑，順序即物料流向 */
+            readonly waypoints: readonly Readonly<Position>[];
+            /** 起點接埠時出埠的行進方向，讓第一格畫成彎道 */
+            readonly startDirection?: Direction;
+            /** 終點接埠時進埠的行進方向，讓最後一格畫成彎道 */
+            readonly endDirection?: Direction;
+        } | null;
     } | null;
     /** 容器持有的拿起狀態（可多台，群組拖曳）；只影響顯示，不改寫已放設備 */
     deviceDragPreview?: readonly DeviceDragPreview[] | null;
@@ -326,6 +341,20 @@ const placementSize = computed<RenderedDeviceFootprint | null>(() => {
  * 交給 PipelineShape 的管線資料；waypoints 複製成可變陣列以符合其 props 型別，
  * 只在管線本身變動時重建，不在每次重繪時產生新陣列。
  */
+/** 拖曳預覽圖塊的不透明度；設計稿沒有規定（FIGMA_MAPPING 無對應），依使用者 2026-12-07 指示用 50% */
+const PIPELINE_PREVIEW_OPACITY = 0.5;
+
+/**
+ * 拖曳中的管線預覽：waypoints 複製成可變陣列交給 PipelineShape，並展開逐格供不合法時鋪紅色遮罩。
+ * 沒有整數格路徑（例如從埠拉線尚未命中目標）時為 null，改畫 `points` 折線。
+ */
+const previewPipeline = computed(() => {
+    const pipeline = props.connectionPreview?.pipeline;
+    if (!pipeline) return null;
+    const waypoints = pipeline.waypoints.map((point) => ({ ...point }));
+    return { ...pipeline, waypoints, cells: pipelineCellsInOrder(waypoints) };
+});
+
 const renderedPipelines = computed(() =>
     props.pipelines.map((pipeline) => ({
         id: pipeline.id,
@@ -489,9 +518,38 @@ const renderedPipelines = computed(() =>
                     stroke-width="1"
                     vector-effect="non-scaling-stroke"
                 />
-                <!-- draft 使用獨立圖層與連續座標，不混入正式 pipelines。 -->
+                <!-- draft 使用獨立圖層，不混入正式 pipelines：有整數格路徑時畫半透明圖塊，不合法時每格鋪紅色（同拿取預覽的不可放色） -->
+                <g
+                    v-if="props.connectionPreview && previewPipeline"
+                    data-connection-preview
+                    :data-invalid="props.connectionPreview.invalid"
+                    class="pointer-events-none"
+                >
+                    <g :opacity="PIPELINE_PREVIEW_OPACITY">
+                        <PipelineShape
+                            :waypoints="previewPipeline.waypoints"
+                            :kind="previewPipeline.media"
+                            :cell-size="props.cellSize"
+                            :start-direction="previewPipeline.startDirection"
+                            :end-direction="previewPipeline.endDirection"
+                        />
+                    </g>
+                    <template v-if="props.connectionPreview.invalid">
+                        <rect
+                            v-for="cell in previewPipeline.cells"
+                            :key="`${cell.x},${cell.y}`"
+                            :x="cell.x * props.cellSize"
+                            :y="cell.y * props.cellSize"
+                            :width="props.cellSize"
+                            :height="props.cellSize"
+                            class="fill-red-500"
+                            fill-opacity="0.35"
+                        />
+                    </template>
+                </g>
+                <!-- 尚無整數格路徑時（從埠拉線未命中目標）以連續座標虛線跟隨游標 -->
                 <polyline
-                    v-if="props.connectionPreview"
+                    v-else-if="props.connectionPreview"
                     data-connection-preview
                     :data-invalid="props.connectionPreview.invalid"
                     :points="

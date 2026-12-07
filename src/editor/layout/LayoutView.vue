@@ -31,7 +31,7 @@ import type {
     PortDirection,
     PortRef,
 } from '@/types/layout';
-import { pipelineCellsInOrder } from '@/utils/layout/pipelineSplit';
+import { compressCells, pipelineCellsInOrder } from '@/utils/layout/pipelineSplit';
 import { joinPipelinePath } from '@/utils/layout/pipelineJoin';
 import type { PortMedia, PortSide } from '@/types/machine';
 import { getMachineMode, type PortDef } from '@/types/machine';
@@ -1165,7 +1165,9 @@ const drawCandidate = computed(() => {
     const mergeTarget = drawTargetPort.value
         ? null
         : freePipelineEndAt(end, draft.media, draft.extend?.id ?? null);
-    const reject = (message: string) => ({ path, ok: false, message, commit: null });
+    /** 放開格是另一條的端點：預覽不重畫該格 */
+    const merging = !!mergeTarget;
+    const reject = (message: string) => ({ path, merging, ok: false, message, commit: null });
 
     /** 延伸或接合：交給 `extendPipeline` */
     let extension: PipelineExtension | null = null;
@@ -1181,7 +1183,7 @@ const drawCandidate = computed(() => {
     if (extension) {
         const request = extension;
         const check = precheckExtension(request, draft.media);
-        return { path, ...check, commit: () => layoutStore.extendPipeline(request) };
+        return { path, merging, ...check, commit: () => layoutStore.extendPipeline(request) };
     }
 
     const pipeline: Pipeline = { id: draft.pipelineId, media: draft.media, waypoints: path };
@@ -1195,6 +1197,7 @@ const drawCandidate = computed(() => {
     );
     return {
         path,
+        merging,
         ok: placement.ok,
         message: placement.ok ? null : describePlacementFailure(placement),
         commit: () => layoutStore.addPipeline(pipeline),
@@ -1202,31 +1205,52 @@ const drawCandidate = computed(() => {
 });
 
 /**
- * 畫線預覽：沿候選路徑的格心連線；兩端吸附到埠時再接到埠圓點，與從埠拉線的預覽一致。
- * 起訖同格（尚無候選）時不畫。
+ * 進埠的行進方向：埠朝外方向的反向（與 `pipelineEnds` 的終點算法相同）。
+ * @param ref 終點接上的埠
+ * @returns 行進方向；查不到埠定義時為 undefined
+ */
+function intoPort(ref: PortRef): Direction | undefined {
+    const outward = portOutward(ref);
+    /** 用 0 − 值而非負號，避免 -0 */
+    return outward ? { x: 0 - outward.x, y: 0 - outward.y } : undefined;
+}
+
+/**
+ * 畫線預覽：以對應媒質的半透明圖塊顯示本次新畫的格，順序即物料流向，兩端接埠時畫成進出埠的彎道。
+ * - 從頭端延伸時新段是上游：反轉成「遠端 → 原線頭」，遠端吸附的是輸出埠
+ * - 延伸起點格與接合終點格屬於既有管線，不重畫；扣掉後沒有格時不畫
+ * 整條只有一格（尚無候選）時不畫。
  */
 const drawPreview = computed(() => {
     const draft = lineDraft.value;
     const candidate = drawCandidate.value;
     if (!draft || !candidate) return null;
-    const startPoint = draft.startPort ? visualPortPoint(draft.startPort) : null;
-    const endPoint = drawTargetPort.value ? visualPortPoint(drawTargetPort.value) : null;
+    const endPort = drawTargetPort.value;
+    let cells = pipelineCellsInOrder(candidate.path);
+    if (draft.extend) cells = cells.slice(1);
+    if (candidate.merging) cells = cells.slice(0, -1);
+    const upstream = draft.extend?.at === 'start';
+    if (upstream) cells.reverse();
+    const startPort = upstream ? endPort : draft.startPort;
+    const finishPort = upstream ? null : endPort;
     return {
-        points: [
-            ...(startPoint ? [startPoint] : []),
-            ...candidate.path.map((point) => ({
-                x: point.x + 0.5,
-                y: point.y + 0.5,
-            })),
-            ...(endPoint ? [endPoint] : []),
-        ],
+        points: [],
         invalid: !candidate.ok,
+        pipeline:
+            cells.length > 0
+                ? {
+                      media: draft.media,
+                      waypoints: compressCells(cells),
+                      startDirection: startPort ? portOutward(startPort) : undefined,
+                      endDirection: finishPort ? intoPort(finishPort) : undefined,
+                  }
+                : null,
     };
 });
 
 /**
- * 預覽將外側錨點格心接回可見埠點；儲存時只使用 candidate 的整數格路徑。
- * 未命中目標用直線跟隨指標，命中後預覽真正將提交的正交路徑。
+ * 從埠拉線的預覽：命中目標後以對應媒質的半透明圖塊顯示真正將提交的格路徑，兩端畫成進出埠的彎道；
+ * 未命中目標時以虛線從埠圓點跟隨游標。儲存時只使用 candidate 的整數格路徑。
  * 畫線模式拖曳中改用畫線預覽。
  */
 const connectionPreview = computed(() => {
@@ -1234,28 +1258,26 @@ const connectionPreview = computed(() => {
     /** 只讀取目前 local ref；結束手勢後此預覽自然回 null。 */
     const draft = connectionDraft.value;
     if (!draft) return null;
+    const target = targetPort.value;
+    /** 候選帶有真正的儲存路徑與拒絕狀態，僅用於顯示。 */
+    const candidate = connectionCandidate.value;
+    if (candidate && target) {
+        return {
+            points: [],
+            invalid: !candidate.ok,
+            pipeline: {
+                media: candidate.pipeline.media,
+                waypoints: candidate.pipeline.waypoints,
+                startDirection: portOutward(draft.source),
+                endDirection: intoPort(target),
+            },
+        };
+    }
     /** 使用視覺邊心起線，避免預覽與埠點間產生半格間隙。 */
     const start = visualPortPoint(draft.source);
     /** 命中時貼齊目標埠，否則跟隨連續格游標位置。 */
-    const end =
-        (targetPort.value && visualPortPoint(targetPort.value)) ?? pointerPortPosition(draft);
-    /** 候選帶有真正的儲存路徑與拒絕狀態，僅用於顯示。 */
-    const candidate = connectionCandidate.value;
-    return start && end
-        ? {
-              points: candidate
-                  ? [
-                        start,
-                        ...candidate.pipeline.waypoints.map((point) => ({
-                            x: point.x + 0.5,
-                            y: point.y + 0.5,
-                        })),
-                        end,
-                    ]
-                  : [start, end],
-              invalid: !!targetPort.value && !candidate?.ok,
-          }
-        : null;
+    const end = (target && visualPortPoint(target)) ?? pointerPortPosition(draft);
+    return start && end ? { points: [start, end], invalid: !!target } : null;
 });
 /** 拉線或畫線時只 highlight 目標；閒置時使用一般 hover 埠。 */
 const highlightedPort = computed(() =>
