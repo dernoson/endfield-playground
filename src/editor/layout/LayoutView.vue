@@ -37,19 +37,14 @@ import type { PortMedia, PortSide } from '@/types/machine';
 import { getMachineMode, type PortDef } from '@/types/machine';
 import { portPointOnMachine, resolveDisplayGrid, rotatePort } from '@/utils/portUtils';
 import { canConnect, describeConnectFailure } from '@/utils/layout/connectRules';
-import {
-    buildConnectionWaypoints,
-    buildGapConnectionWaypoints,
-    type ConnectionDeviceBounds,
-} from '@/utils/layout/connectionWaypoints';
 
 /** 指標手勢僅保存本地快照，不持有可寫的 store 設備參考 */
 interface CanvasGesture {
     /**
      * 按下時固定的互動種類，避免快捷鍵先放開後變成落子；`select` 為右鍵框選，
-     * `draw` 為 E／Q 畫線模式中的自由畫線
+     * `draw` 為畫線（E／Q 畫線模式，或從設備埠拉線）
      */
-    kind: 'pan' | 'background' | 'device' | 'connection' | 'select' | 'draw';
+    kind: 'pan' | 'background' | 'device' | 'select' | 'draw';
     /** 唯一可更新此手勢的指標 */
     pointerId: number;
     /** 起始按鍵，避免同一滑鼠的其他按鍵釋放時提早提交 */
@@ -372,37 +367,23 @@ const placementPointer = ref<{
     clientY: number;
 } | null>(null);
 /**
- * 尚未完成的連線只保存來源埠與最後 CSS 指標位置。
- * 保存螢幕座標讓鍵盤平移或縮放後可重新換算，避免目標與預覽使用舊格座標。
- */
-const connectionDraft = ref<{
-    /** 按下時命中的來源；提交時仍須檢查此埠是否存在。 */
-    source: PortHitResult;
-    /** 最近指標的 CSS X 座標。 */
-    clientX: number;
-    /** 最近指標的 CSS Y 座標。 */
-    clientY: number;
-    /** 本地識別供碰撞預檢，直到合法放開才成為正式管線。 */
-    pipelineId: string;
-} | null>(null);
-/**
  * E／Q 畫線模式的媒質；null 為一般模式。只在本畫布使用，不進 store。
  * 同鍵再按離開、另一鍵切換，Esc 也可離開；工具列拿取機器時自動離開。
  */
 const drawMedia = ref<PortMedia | null>(null);
 /**
- * 畫線模式中拖曳的自由線草稿；保存螢幕座標，平移或縮放後重新換算終點格。
- * 放開時才以 `addPipeline` 提交，取消不寫 store。
+ * 拖曳中的畫線草稿（E／Q 畫線模式，或從設備埠拉線，兩者同一套行為）；保存螢幕座標，平移或縮放後重新換算終點格。
+ * 放開時才以 `addPipeline`／`extendPipeline` 提交，取消不寫 store。
  */
 const lineDraft = ref<{
-    /** 按下時的畫線媒質，拖曳中切換模式不影響本條 */
+    /** 本條的媒質：畫線模式取按下時的模式，從埠拉線取該埠的媒質；拖曳中切換模式不影響本條 */
     media: PortMedia;
     /**
-     * 已固定的路徑（含起點、z 已依媒質設定）：首點為起點格（按在同媒質輸出埠熱區時為該埠的外側錨點），
+     * 已固定的路徑（含起點、z 已依媒質設定）：首點為起點格（從埠起拉時為該埠的外側錨點），
      * 之後每按一次旋轉鍵就把游標格接上成為新的轉折點。
      */
     fixed: Position[];
-    /** 起點吸附的輸出埠；預覽從該埠圓點起線。未吸附為 null */
+    /** 起點吸附的埠；預覽第一格依它畫成出埠的彎道。未吸附為 null */
     startPort: PortRef | null;
     /** 按在同媒質管線的自由端起拖時為該線與端點，放開時延伸它；一般畫線為 null */
     extend: { id: string; at: PipelineEnd } | null;
@@ -419,26 +400,12 @@ const lineDraft = ref<{
     /** 本地識別供碰撞預檢，提交後成為正式管線 id */
     pipelineId: string;
 } | null>(null);
-/**
- * 本次從埠拉線手勢中按旋轉鍵翻轉轉角的狀態（先橫後直 ↔ 先直後橫）；
- * 每次按下開始新手勢時歸 false。畫線模式改用轉折點，不讀此值。
- */
-const bendFlipped = ref(false);
 /** 非彈窗回饋，顯示 L1 拒絕原因；下一次手勢開始時清除。 */
 const connectionFeedback = ref<string | null>(null);
 /** 旋轉被 L1 拒絕時的非彈窗回饋，下一次指標操作或旋轉時清除。 */
 const rotationFeedback = ref<string | null>(null);
-/**
- * 狀態文字統一交由展示層顯示，L2 不新增樣式或重複提示元件。
- * 拉線中翻轉轉角被擋下時，候選路徑的提示排在拒絕原因之後。
- */
-const canvasFeedback = computed(
-    () =>
-        rotationFeedback.value ??
-        connectionFeedback.value ??
-        connectionCandidate.value?.notice ??
-        null,
-);
+/** 狀態文字統一交由展示層顯示，L2 不新增樣式或重複提示元件。 */
+const canvasFeedback = computed(() => rotationFeedback.value ?? connectionFeedback.value ?? null);
 /** 畫線模式中的操作提示（中性樣式，與錯誤回饋分開顯示），含延伸與轉折點的用法；一般模式為 null */
 const drawModeHint = computed(() => {
     const media = drawMedia.value;
@@ -657,8 +624,7 @@ function updateDevicePreview(cell: Position): void {
 /**
  * 使用既有可設定快捷鍵（預設 R）順時針旋轉 90 度：
  * - 按住左鍵拖設備時：轉手上的設備（群組則整組繞按住的格轉），放開時與位移一起提交
- * - 從埠拉線中：翻轉折線轉角（先橫後直 ↔ 先直後橫）
- * - E／Q 畫線中：在游標格加轉折點，之後從該格繼續畫
+ * - 畫線中（E／Q 畫線或從埠拉線）：在游標格加轉折點，之後從該格繼續畫
  * - 工具列拿取中：轉拿取預覽，落子時套用（游標格仍為左上角）
  * - 有框選群組時：整組繞外框中心旋轉，一次歷史
  * - 否則旋轉單選的設備（左上角不動，沿用原行為）
@@ -670,12 +636,7 @@ onComboTriggered(
     () => {
         if (editorStore.activeTool === 'pan' || keybindingStore.isSettingsPanelOpen) return;
         if (drag) {
-            /** 從埠拉線中：翻轉轉角，提交時沿用翻轉後的路徑 */
-            if (drag.kind === 'connection') {
-                bendFlipped.value = !bendFlipped.value;
-                return;
-            }
-            /** 畫線中：在游標格加轉折點 */
+            /** 畫線中（含從埠拉線）：在游標格加轉折點 */
             if (drag.kind === 'draw') {
                 addDrawBend();
                 return;
@@ -796,7 +757,7 @@ useEventListener(window, 'keydown', (event: KeyboardEvent) => {
  * @param b 使用者選取的埠
  * @returns 三個識別欄位皆相符時為 true；空值為 false
  * @example
- * samePort(targetPort.value, { deviceId: 'dst', portType: 'input', portIndex: 0 });
+ * samePort(drawTargetPort.value, { deviceId: 'dst', portType: 'input', portIndex: 0 });
  */
 function samePort(a: Readonly<PortRef> | null | undefined, b: Readonly<PortRef>): boolean {
     return a?.deviceId === b.deviceId && a.portType === b.portType && a.portIndex === b.portIndex;
@@ -804,50 +765,6 @@ function samePort(a: Readonly<PortRef> | null | undefined, b: Readonly<PortRef>)
 
 /** 外側錨點由既有 L1 展開，不在互動層重寫旋轉或格點算法。 */
 const portAnchors = computed(() => collectPortAnchors(layoutStore.devices));
-
-/**
- * 從 L2 已映射的埠 props 取得視覺邊心，讓預覽與正式埠點完全同源。
- * 儲存端點仍由 portAnchors 提供，不能以此連續座標提交。
- * @param port 已命中的埠身分
- * @returns 世界連續格座標；設備或埠已不存在時回 null
- * @example
- * const start = visualPortPoint({ deviceId: 'src', portType: 'output', portIndex: 1 });
- */
-function visualPortPoint(port: Readonly<PortRef>) {
-    /** 埠消失或 mode 移除該索引時回 null，預覽不建立假端點。 */
-    const point = renderedPorts.value.find((entry) => samePort(entry, port));
-    return point ? { x: point.x, y: point.y } : null;
-}
-
-/** 目標每次隨游標與 viewport 重算，空白或畫布外不會吸附最近埠。 */
-const targetPort = computed(() =>
-    connectionDraft.value ? portAt(connectionDraft.value, 'input') : null,
-);
-
-/**
- * 取得端點設備在畫面上的整數格範圍，供固定折線選擇兩設備間的空隙。
- * 旋轉後尺寸只消費 L1 工具；不自行判定碰撞或規劃繞障路徑。
- * @param deviceId 來源或目標設備識別
- * @returns 含邊界格的 xy 範圍；設備或機型不存在時回 null
- * @example
- * const sourceBounds = connectionDeviceBounds('src');
- */
-function connectionDeviceBounds(deviceId: string): ConnectionDeviceBounds | null {
-    /** 提交候選依目前 store 查詢，不沿用起拖前的過期位置。 */
-    const device = layoutStore.devices.find((entry) => entry.id === deviceId);
-    if (!device) return null;
-    /** 未知機型不能推導出可安全使用的空隙。 */
-    const machine = getMachineById(device.machineType);
-    if (!machine) return null;
-    /** 與埠渲染共用旋轉後尺寸，避免非正方設備在 90 度時算錯範圍。 */
-    const display = resolveDisplayGrid(machine.width, machine.height, device.rotation);
-    return {
-        left: device.position.x,
-        right: device.position.x + display.widthCells - 1,
-        top: device.position.y,
-        bottom: device.position.y + display.heightCells - 1,
-    };
-}
 
 /**
  * 兩格之間的直線或單轉角正交路徑。
@@ -893,135 +810,6 @@ function layoutForPrecheck() {
 function describePlacementFailure(placement: { reason: string }): string {
     return placement.reason === 'overlap' ? '管線路徑與現有設備或管線重疊' : '管線路徑無效';
 }
-
-/**
- * 從埠拉線的候選管線：先 L1 語意檢查（並確認兩端正是選取的埠），再碰撞預檢。
- * @param pipeline 候選管線
- * @param layout 預檢用佈局副本
- * @param source 起點輸出埠
- * @param target 終點輸入埠
- * @returns `endpointOverlapOnly` 表示唯一的失敗原因是穿過兩端設備本身，可改試其他路徑
- */
-function precheckPortConnection(
-    pipeline: Pipeline,
-    layout: ReturnType<typeof layoutForPrecheck>,
-    source: Readonly<PortRef>,
-    target: Readonly<PortRef>,
-): { ok: boolean; message: string | null; endpointOverlapOnly: boolean } {
-    /** 方向、媒質、埠佔用與自連規則全部交由 L1 判定。 */
-    const semantic = canConnect(pipeline, layout);
-    if (!semantic.ok)
-        return { ok: false, message: describeConnectFailure(semantic), endpointOverlapOnly: false };
-    /** L1 允許斷線及同格埠決勝；UI 必須保證解析結果正是使用者選取的兩埠。 */
-    if (!samePort(semantic.from, source) || !samePort(semantic.to, target)) {
-        return {
-            ok: false,
-            message: '管線端點未對上選取的輸出埠與輸入埠',
-            endpointOverlapOnly: false,
-        };
-    }
-    /** 路徑碰撞預檢不寫 store 或歷史，並且只關心本次新增的管線。 */
-    const placement = assessInvolving(
-        layout.devices,
-        [...layout.pipelines, pipeline],
-        new Set([pipeline.id]),
-    );
-    if (placement.ok) return { ok: true, message: null, endpointOverlapOnly: false };
-    return {
-        ok: false,
-        message: describePlacementFailure(placement),
-        endpointOverlapOnly:
-            placement.reason === 'overlap' &&
-            placement.conflicts.every((conflict) =>
-                conflict.every(
-                    (id) => id === pipeline.id || id === source.deviceId || id === target.deviceId,
-                ),
-            ),
-    };
-}
-
-/**
- * 目標命中後才建立候選管線，先後呼叫 L1 語意與碰撞預檢。
- * 優先沿用單轉角；若穿過端點設備，僅在兩設備間空隙採固定雙轉角。
- * 拖曳中按旋轉鍵翻轉轉角時先試另一種 L 形；只因穿過兩端設備而不可行時沿用原路徑並提示。
- * 不搜尋繞開第三台設備或既有管線的路徑；所有結果仍只在本地。
- */
-const connectionCandidate = computed(() => {
-    /** 本次手勢的來源快照；空值表示沒有待提交互動。 */
-    const draft = connectionDraft.value;
-    /** 目標依目前視角與游標重算，避免保存過期的目標埠。 */
-    const target = targetPort.value;
-    if (!draft || !target) return null;
-    /** 起點必須由同一個 PortRef 查到既有 L1 外側錨點。 */
-    const start = portAnchors.value.find((entry) => samePort(entry.ref, draft.source));
-    /** 終點同樣以 PortRef 查找，不能將視覺邊心直接儲存為管線端點。 */
-    const end = portAnchors.value.find((entry) => samePort(entry.ref, target));
-    if (!start || !end) return null;
-    /** 現有領域慣例：belt 在地面層，pipe 在上層；整條管線不沿 z 位移。 */
-    const z = draft.source.media === 'pipe' ? 1 : 0;
-    /** 將外側整數錨點與來源方位映射為純資料，不在容器中計算折點。 */
-    const sourceAnchor = { position: { x: start.x, y: start.y, z }, side: draft.source.side };
-    /** 與來源共用媒質層，純函式自行建立輸出副本。 */
-    const targetAnchor = { position: { x: end.x, y: end.y, z }, side: target.side };
-    const layout = layoutForPrecheck();
-    /** 翻轉被擋下時的提示；沒有翻轉或翻轉可行時為 null */
-    let notice: string | null = null;
-    if (bendFlipped.value) {
-        /** 原路徑先走起點埠的法線軸，翻轉後改走另一軸 */
-        const sourceAxis: BendAxis =
-            draft.source.side === 'left' || draft.source.side === 'right' ? 'x' : 'y';
-        const flipped = singleBendPath(
-            sourceAnchor.position,
-            targetAnchor.position,
-            sourceAxis === 'x' ? 'y' : 'x',
-        );
-        /** 同列或同欄時沒有轉角可翻，直接走原路徑 */
-        if (flipped.length > 2) {
-            const flippedPipeline: Pipeline = {
-                id: draft.pipelineId,
-                media: draft.source.media,
-                waypoints: flipped,
-            };
-            const check = precheckPortConnection(flippedPipeline, layout, draft.source, target);
-            if (!check.endpointOverlapOnly)
-                return { pipeline: flippedPipeline, ok: check.ok, message: check.message, notice };
-            notice = '翻轉後會穿過端點設備，沿用原路徑';
-        }
-    }
-    /** 幾何由純函式生成，語意與碰撞仍依原順序預檢。 */
-    const waypoints = buildConnectionWaypoints(sourceAnchor, targetAnchor);
-    /** 候選管線只供預檢；唯一寫入入口仍是 pointerup 的高階 action。 */
-    const pipeline: Pipeline = { id: draft.pipelineId, media: draft.source.media, waypoints };
-    const check = precheckPortConnection(pipeline, layout, draft.source, target);
-    if (check.endpointOverlapOnly) {
-        /** 僅修正原折線穿越端點設備的情況；其他障礙不得觸發改道。 */
-        const sourceBounds = connectionDeviceBounds(draft.source.deviceId);
-        /** 兩端都必須仍存在，才能判定設備間確實有空隙。 */
-        const targetBounds = connectionDeviceBounds(target.deviceId);
-        if (sourceBounds && targetBounds) {
-            /** 只呼叫純幾何函式，是否採用替代路徑仍由既有碰撞預檢決定。 */
-            const gapWaypoints = buildGapConnectionWaypoints(
-                sourceAnchor,
-                targetAnchor,
-                sourceBounds,
-                targetBounds,
-            );
-            if (gapWaypoints) {
-                /** 保留同一對埠、媒質與 id，只替換本地預覽路徑。 */
-                const gapPipeline: Pipeline = { ...pipeline, waypoints: gapWaypoints };
-                /** 仍由 L1 檢查整條折線；空隙中的第三台設備或既有線會正常拒絕。 */
-                const gapPlacement = assessInvolving(
-                    layout.devices,
-                    [...layout.pipelines, gapPipeline],
-                    new Set([pipeline.id]),
-                );
-                if (gapPlacement.ok)
-                    return { pipeline: gapPipeline, ok: true, message: null, notice };
-            }
-        }
-    }
-    return { pipeline, ok: check.ok, message: check.message, notice };
-});
 
 /**
  * 畫線模式拖曳中游標命中的同媒質埠；終點吸附到其外側錨點。
@@ -1216,12 +1004,12 @@ function intoPort(ref: PortRef): Direction | undefined {
 }
 
 /**
- * 畫線預覽：以對應媒質的半透明圖塊顯示本次新畫的格，順序即物料流向，兩端接埠時畫成進出埠的彎道。
+ * 畫線預覽（E／Q 畫線與從埠拉線共用）：以對應媒質的半透明圖塊顯示本次新畫的格，順序即物料流向，兩端接埠時畫成進出埠的彎道。
  * - 從頭端延伸時新段是上游：反轉成「遠端 → 原線頭」，遠端吸附的是輸出埠
  * - 延伸起點格與接合終點格屬於既有管線，不重畫；扣掉後沒有格時不畫
  * 整條只有一格（尚無候選）時不畫。
  */
-const drawPreview = computed(() => {
+const connectionPreview = computed(() => {
     const draft = lineDraft.value;
     const candidate = drawCandidate.value;
     if (!draft || !candidate) return null;
@@ -1234,7 +1022,6 @@ const drawPreview = computed(() => {
     const startPort = upstream ? endPort : draft.startPort;
     const finishPort = upstream ? null : endPort;
     return {
-        points: [],
         invalid: !candidate.ok,
         pipeline:
             cells.length > 0
@@ -1248,44 +1035,9 @@ const drawPreview = computed(() => {
     };
 });
 
-/**
- * 從埠拉線的預覽：命中目標後以對應媒質的半透明圖塊顯示真正將提交的格路徑，兩端畫成進出埠的彎道；
- * 未命中目標時以虛線從埠圓點跟隨游標。儲存時只使用 candidate 的整數格路徑。
- * 畫線模式拖曳中改用畫線預覽。
- */
-const connectionPreview = computed(() => {
-    if (lineDraft.value) return drawPreview.value;
-    /** 只讀取目前 local ref；結束手勢後此預覽自然回 null。 */
-    const draft = connectionDraft.value;
-    if (!draft) return null;
-    const target = targetPort.value;
-    /** 候選帶有真正的儲存路徑與拒絕狀態，僅用於顯示。 */
-    const candidate = connectionCandidate.value;
-    if (candidate && target) {
-        return {
-            points: [],
-            invalid: !candidate.ok,
-            pipeline: {
-                media: candidate.pipeline.media,
-                waypoints: candidate.pipeline.waypoints,
-                startDirection: portOutward(draft.source),
-                endDirection: intoPort(target),
-            },
-        };
-    }
-    /** 使用視覺邊心起線，避免預覽與埠點間產生半格間隙。 */
-    const start = visualPortPoint(draft.source);
-    /** 命中時貼齊目標埠，否則跟隨連續格游標位置。 */
-    const end = (target && visualPortPoint(target)) ?? pointerPortPosition(draft);
-    return start && end ? { points: [start, end], invalid: !!target } : null;
-});
 /** 拉線或畫線時只 highlight 目標；閒置時使用一般 hover 埠。 */
 const highlightedPort = computed(() =>
-    connectionDraft.value
-        ? targetPort.value
-        : lineDraft.value
-          ? drawTargetPort.value
-          : hoveredPort.value,
+    lineDraft.value ? drawTargetPort.value : hoveredPort.value,
 );
 /** 可見埠圓點的 viewBox 像素半徑；同時傳給展示層，命中不再擴大到附近。 */
 const PORT_DOT_RADIUS_PX = 4;
@@ -1400,8 +1152,43 @@ function deviceAt(position: Position) {
 }
 
 /**
+ * 開始一條畫線草稿；E／Q 畫線模式與從設備埠拉線共用，之後的預覽、轉折點、延伸接合與提交完全相同。
+ * @param media 本條媒質
+ * @param startPort 起點吸附的埠（其外側錨點為起點格）；null 時起點為按下的格
+ * @param position 按下的格
+ * @param clientX 本段開始時的 CSS X 座標（用來判定第一段先走哪一軸）
+ * @param clientY 本段開始時的 CSS Y 座標
+ * @param extend 從既有管線自由端起拖時為該線與端點
+ */
+function startLineDraft(
+    media: PortMedia,
+    startPort: PortHitResult | null,
+    position: Position,
+    clientX: number,
+    clientY: number,
+    extend: { id: string; at: PipelineEnd } | null,
+): void {
+    const anchor = startPort
+        ? portAnchors.value.find((entry) => samePort(entry.ref, startPort))
+        : undefined;
+    const start = anchor ?? position;
+    lineDraft.value = {
+        media,
+        fixed: [{ x: start.x, y: start.y, z: media === 'pipe' ? 1 : 0 }],
+        startPort: anchor && startPort ? startPort : null,
+        extend: anchor ? null : extend,
+        clientX,
+        clientY,
+        legStartX: clientX,
+        legStartY: clientY,
+        firstAxis: null,
+        pipelineId: crypto.randomUUID(),
+    };
+}
+
+/**
  * 右鍵一律為框選；明確平移次之；畫線模式中左鍵一律畫線；
- * 一般左鍵依序判斷埠、設備體、空白，手勢開始後不換種類。
+ * 一般左鍵依序判斷埠（從埠拉線，行為同畫線模式）、設備體、空白，手勢開始後不換種類。
  * 左鍵按在框選群組內的設備上時，整組一起拿起。
  * @param event 容器收到的按下事件，其他按鍵及並行指標不啟動手勢
  * @example
@@ -1428,13 +1215,11 @@ function handlePointerDown(event: PointerEvent): void {
         ? 'select'
         : explicitPan
           ? 'pan'
-          : drawingMedia
+          : drawingMedia || port
             ? 'draw'
-            : port
-              ? 'connection'
-              : device
-                ? 'device'
-                : 'background';
+            : device
+              ? 'device'
+              : 'background';
     const captureTarget = explicitPan ? container.value : svg;
     if (explicitPan || boxSelect) event.preventDefault();
     /** 按在群組成員上就拿起整組，否則只拿這一台 */
@@ -1447,37 +1232,16 @@ function handlePointerDown(event: PointerEvent): void {
     placementPointer.value = null;
     connectionFeedback.value = null;
     rotationFeedback.value = null;
-    if (port)
-        connectionDraft.value = {
-            source: port,
-            clientX: event.clientX,
-            clientY: event.clientY,
-            pipelineId: crypto.randomUUID(),
-        };
     if (drawingMedia) {
-        /** 按在同媒質輸出埠熱區時，起點吸附到該埠的外側錨點 */
+        /** 起點優先序：同媒質輸出埠 > 同媒質管線的自由端 > 一般格 */
         const snapPort =
             hitPort?.portType === 'output' && hitPort.media === drawingMedia ? hitPort : null;
-        const anchor = snapPort
-            ? portAnchors.value.find((entry) => samePort(entry.ref, snapPort))
-            : undefined;
-        const start = anchor ?? position;
-        /** 起點優先序：同媒質輸出埠 > 同媒質管線的自由端 > 一般格 */
-        const extend = anchor ? null : freePipelineEndAt(position, drawingMedia, null);
-        lineDraft.value = {
-            media: drawingMedia,
-            fixed: [{ x: start.x, y: start.y, z: drawingMedia === 'pipe' ? 1 : 0 }],
-            startPort: anchor && snapPort ? snapPort : null,
-            extend,
-            clientX: event.clientX,
-            clientY: event.clientY,
-            legStartX: event.clientX,
-            legStartY: event.clientY,
-            firstAxis: null,
-            pipelineId: crypto.randomUUID(),
-        };
+        const extend = snapPort ? null : freePipelineEndAt(position, drawingMedia, null);
+        startLineDraft(drawingMedia, snapPort, position, event.clientX, event.clientY, extend);
+    } else if (port) {
+        /** 一般模式按在埠熱區（設備外那半格）：以該埠媒質開始畫線 */
+        startLineDraft(port.media, port, position, event.clientX, event.clientY, null);
     }
-    bendFlipped.value = false;
     drag = {
         kind,
         pointerId: event.pointerId,
@@ -1500,8 +1264,8 @@ function handlePointerDown(event: PointerEvent): void {
 }
 
 /**
- * 更新視角、本地設備預覽或連線 draft，不修改佈局及歷史。
- * 設備與空白拖曳跨過門檻才啟動，埠預覽則自按下起立即跟隨。
+ * 更新視角、本地設備預覽或畫線草稿，不修改佈局及歷史。
+ * 設備、空白拖曳與畫線本段的先走軸都在跨過門檻後才決定。
  * @param event 起始指標的移動事件；放開時也用它消費最後一段位移
  * @example
  * handlePointerMove(event);
@@ -1513,15 +1277,6 @@ function handlePointerMove(event: PointerEvent): void {
         return;
     }
     if (event.pointerId !== drag.pointerId) return;
-    /** 埠手勢不套設備的 4 px 門檻；從按下起就顯示本地 draft。 */
-    if (drag.kind === 'connection' && connectionDraft.value) {
-        connectionDraft.value = {
-            ...connectionDraft.value,
-            clientX: event.clientX,
-            clientY: event.clientY,
-        };
-        return;
-    }
     /** 畫線：本段跨過門檻時記下位移較大的軸，之後本段轉角方向不再隨游標翻動 */
     if (drag.kind === 'draw' && lineDraft.value) {
         const dx = event.clientX - lineDraft.value.legStartX;
@@ -1549,18 +1304,24 @@ function handlePointerMove(event: PointerEvent): void {
         if (drag.moved && drag.pendingPort) {
             const source = drag.pendingPort;
             drag.pendingPort = null;
-            /** 跨過門檻時的移動方向朝埠所在邊的外側：改從該埠拉線；其他方向照常拖設備 */
+            /**
+             * 跨過門檻時的移動方向朝埠所在邊的外側：改從該埠拉線（同畫線模式）；其他方向照常拖設備。
+             * 本段起點取按下的位置，這次移動就能決定第一段先走哪一軸。
+             */
             if (
                 movesOutward(source.side, event.clientX - drag.startX, event.clientY - drag.startY)
             ) {
-                drag.kind = 'connection';
+                drag.kind = 'draw';
                 drag.members = [];
-                connectionDraft.value = {
+                startLineDraft(
+                    source.media,
                     source,
-                    clientX: event.clientX,
-                    clientY: event.clientY,
-                    pipelineId: crypto.randomUUID(),
-                };
+                    drag.startCell,
+                    drag.startX,
+                    drag.startY,
+                    null,
+                );
+                handlePointerMove(event);
                 return;
             }
         }
@@ -1621,7 +1382,6 @@ function clearGesture(): void {
     panning.value = false;
     deviceDragPreview.value = null;
     selectionBox.value = null;
-    connectionDraft.value = null;
     lineDraft.value = null;
     hoveredPort.value = null;
     if (previous?.captureTarget.hasPointerCapture(previous.pointerId)) {
@@ -1652,20 +1412,6 @@ function handlePointerEnd(event: PointerEvent): void {
                         result.reason === 'overlap'
                             ? '管線路徑與現有設備或管線重疊'
                             : '管線建立失敗，請重新畫線';
-            } else if (candidate) {
-                connectionFeedback.value = candidate.message;
-            }
-        } else if (drag.kind === 'connection') {
-            /** 正常放開是唯一提交入口；取消與失去捕捉不會走此分支。 */
-            const candidate = connectionCandidate.value;
-            if (candidate?.ok) {
-                const result = layoutStore.addPipeline(candidate.pipeline);
-                /** Action 仍有最後檢查，預檢成功不可當作 action 必然成功。 */
-                if (!result.ok)
-                    connectionFeedback.value =
-                        result.reason === 'overlap'
-                            ? '管線路徑與現有設備或管線重疊'
-                            : '管線建立失敗，請重新連接';
             } else if (candidate) {
                 connectionFeedback.value = candidate.message;
             }
@@ -1934,7 +1680,7 @@ function handleCellClick(position: Position): void {
                 ? 'cursor-grabbing'
                 : editorStore.activeTool === 'pan'
                   ? 'cursor-grab'
-                  : connectionDraft || drawMedia || highlightedPort
+                  : lineDraft || drawMedia || highlightedPort
                     ? 'cursor-crosshair'
                     : ''
         "

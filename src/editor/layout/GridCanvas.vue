@@ -32,22 +32,15 @@ interface Props {
     readonly connectionFeedback?: string | null;
     /** 容器提供的模式操作提示（如畫線模式）；中性樣式，與錯誤訊息分開顯示 */
     readonly modeHint?: string | null;
-    /** 本地 draft 的連續格座標與合法狀態；只畫預覽，不將它當作正式管線。 */
+    /** 拉線或畫線中的本地預覽與合法狀態；只畫預覽，不將它當作正式管線。 */
     readonly connectionPreview?: {
-        /** 尚未提交的線，座標直接表示視覺位置，不額外加半格。 */
-        readonly points: readonly Readonly<{
-            /** 世界連續格 X 座標，尚未乘上 cellSize。 */
-            x: number;
-            /** 世界連續格 Y 座標，尚未乘上 cellSize。 */
-            y: number;
-        }>[];
-        /** 非法目標時改以紅色顯示，避免彈窗中斷手勢。 */
+        /** 不合法時每格鋪紅色，避免彈窗中斷手勢。 */
         readonly invalid: boolean;
         /**
-         * 已能換算成整數格路徑時的管線預覽；有值時改以對應媒質的半透明圖塊顯示，不畫 `points` 折線。
-         * 只含本次新畫的格（延伸或接合時不含與既有管線共用的端點格）。
+         * 以對應媒質的半透明圖塊顯示的格路徑；只含本次新畫的格（延伸或接合時不含與既有管線共用的端點格）。
+         * 扣掉共用格後沒有格時為 null，不畫。
          */
-        readonly pipeline?: {
+        readonly pipeline: {
             /** 媒質，決定傳送帶或管道素材 */
             readonly media: PortMedia;
             /** 軸對齊的格路徑，順序即物料流向 */
@@ -346,7 +339,7 @@ const PIPELINE_PREVIEW_OPACITY = 0.5;
 
 /**
  * 拖曳中的管線預覽：waypoints 複製成可變陣列交給 PipelineShape，並展開逐格供不合法時鋪紅色遮罩。
- * 沒有整數格路徑（例如從埠拉線尚未命中目標）時為 null，改畫 `points` 折線。
+ * 沒有可畫的格時為 null。
  */
 const previewPipeline = computed(() => {
     const pipeline = props.connectionPreview?.pipeline;
@@ -547,30 +540,7 @@ const renderedPipelines = computed(() =>
                         />
                     </template>
                 </g>
-                <!-- 尚無整數格路徑時（從埠拉線未命中目標）以連續座標虛線跟隨游標 -->
-                <polyline
-                    v-else-if="props.connectionPreview"
-                    data-connection-preview
-                    :data-invalid="props.connectionPreview.invalid"
-                    :points="
-                        props.connectionPreview.points
-                            .map(
-                                (point) =>
-                                    `${point.x * props.cellSize},${point.y * props.cellSize}`,
-                            )
-                            .join(' ')
-                    "
-                    fill="none"
-                    :class="
-                        props.connectionPreview.invalid ? 'stroke-red-500' : 'stroke-yellow-500'
-                    "
-                    stroke-width="3"
-                    stroke-dasharray="6 4"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    vector-effect="non-scaling-stroke"
-                    class="pointer-events-none"
-                />
+
                 <!-- 埠畫在設備及管線之上；命中由容器統一處理，不讓圓點攔截事件。 -->
                 <g class="pointer-events-none" data-ports>
                     <circle
