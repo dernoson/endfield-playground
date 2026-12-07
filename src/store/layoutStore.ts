@@ -30,6 +30,8 @@ import type {
     PlacementResult,
     PlacedDevice,
     Pipeline,
+    PipelineEnd,
+    PipelineExtension,
 } from '@/types/layout';
 import { HistoryRecordType } from '@/types/history';
 import { getMachineById } from '@/data/machines';
@@ -43,6 +45,7 @@ import {
 } from '@/utils/layout/placementCheck';
 import { canConnect } from '@/utils/layout/connectRules';
 import { pipelineCellsInOrder, splitPipelineCells } from '@/utils/layout/pipelineSplit';
+import { joinPipelinePath } from '@/utils/layout/pipelineJoin';
 import { useHistoryStore } from '@/store/historyStore';
 
 /**
@@ -621,6 +624,92 @@ export const useLayoutStore = defineStore('layout', () => {
     }
 
     /**
+     * 從管線的自由端往外延伸一段，可同時接上另一條管線的自由端併成一條；整批一個歷史步驟。
+     * 接合後沿用被延伸管線的 id 與在陣列中的位置，被併入的管線刪除；undo 還原兩條原線。
+     *
+     * 以下情況回 invalid、不寫入：
+     * - 任一 id 找不到或不唯一、`mergeWith` 指向自己、兩條媒質不同
+     * - 指定的端點接著埠（不是自由端）
+     * - `path` 首點不是該端點格、沒有往外多畫任何格、方向相衝（尾接尾、頭接頭）、結果自交
+     * - 接合後的整條違反 {@link canConnect}（另一端接埠的方向／媒質／單埠單線）
+     *
+     * 接合後的整條與其他物件重疊時回 overlap、不寫入（同 {@link addPipeline}）。
+     *
+     * @param extension 被延伸的管線、端點、新畫的路徑與可選的接合對象
+     * @example
+     * layout.extendPipeline({
+     *     id: 'p1',
+     *     at: 'end',
+     *     path: [{ x: 4, y: 0, z: 0 }, { x: 4, y: 3, z: 0 }],
+     *     mergeWith: { id: 'p2', at: 'start' },
+     * })
+     */
+    function extendPipeline(extension: PipelineExtension): PlacementResult {
+        const { id, at, path, mergeWith } = extension;
+        const invalid = (ids: string[]): PlacementResult => ({
+            ok: false,
+            reason: 'invalid',
+            invalidIds: ids,
+        });
+        const target = pipelines.value.filter((p) => p.id === id);
+        if (target.length !== 1) return invalid([id]);
+        const pipeline = target[0];
+        const merged = mergeWith ? pipelines.value.filter((p) => p.id === mergeWith.id) : [];
+        if (mergeWith && (mergeWith.id === id || merged.length !== 1)) {
+            return invalid([mergeWith.id]);
+        }
+        const other = merged[0] as Pipeline | undefined;
+        if (other && other.media !== pipeline.media) return invalid([id, other.id]);
+
+        /** 端點接著埠時不是自由端：延伸會讓原本的連線斷開，語意不明 */
+        const isFree = (pipelineId: string, end: PipelineEnd): boolean => {
+            const connection = connections.value.find((c) => c.pipelineId === pipelineId);
+            return !(end === 'start' ? connection?.from : connection?.to);
+        };
+        if (!isFree(id, at)) return invalid([id]);
+        if (other && mergeWith && !isFree(other.id, mergeWith.at)) return invalid([other.id]);
+
+        const waypoints = joinPipelinePath(
+            pipeline.waypoints,
+            at,
+            path,
+            other && mergeWith ? { waypoints: other.waypoints, at: mergeWith.at } : undefined,
+        );
+        if (!waypoints) return invalid(other ? [id, other.id] : [id]);
+        const joined: Pipeline = { ...clonePipeline(pipeline), waypoints };
+        if (!pipelineWaypointsValid(joined)) return invalid([id]);
+
+        /** 原本兩條不算在佈局內，否則會跟自己搶同一個埠 */
+        const rest = pipelines.value.filter((p) => p.id !== id && p.id !== other?.id);
+        const connectCheck = canConnect(
+            { media: joined.media, waypoints: joined.waypoints },
+            { devices: devices.value, pipelines: rest },
+        );
+        if (!connectCheck.ok) return invalid([id]);
+
+        const before = pipelines.value.map(clonePipeline);
+        const after = before.flatMap((p) =>
+            p.id === id ? [clonePipeline(joined)] : p.id === other?.id ? [] : [p],
+        );
+        const result = assessInvolving(devices.value, after, new Set([id]));
+        if (!result.ok) return result;
+
+        const historyStore = useHistoryStore();
+        historyStore.execute({
+            id: crypto.randomUUID(),
+            type: HistoryRecordType.MachineConnection,
+            label: other ? `佈局接合管線 ${id}、${other.id}` : `佈局延伸管線 ${id}`,
+            execute() {
+                pipelines.value = after.map(clonePipeline);
+            },
+            undo() {
+                pipelines.value = before.map(clonePipeline);
+            },
+        });
+        return { ok: true };
+    }
+
+    /**
      * 設定源設備的主要產出物與速率（V16／W1011-A0／C5）。
      *
      * 寫入 {@link PlacedDevice.primaryOutput}／{@link PlacedDevice.sourceRatePerMin}；進歷史。  \
@@ -764,6 +853,14 @@ export const useLayoutStore = defineStore('layout', () => {
          * @param selection 要刪的設備 uid 與管線格
          */
         removeLayoutSelection,
+        /**
+         * 從管線的自由端往外延伸一段，可同時接上另一條管線的自由端併成一條；整批一個歷史步驟。
+         * 接合後沿用被延伸管線的 id，被併入的管線刪除。端點接埠、方向相衝、自交或違反
+         * {@link canConnect} 時回 invalid；重疊時回 overlap；皆不寫入。
+         *
+         * @param extension 被延伸的管線、端點、新畫的路徑與可選的接合對象
+         */
+        extendPipeline,
         /**
          * 設定源設備的主要產出物與速率（V16／W1011-A0／C5）。
          *

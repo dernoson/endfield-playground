@@ -2,7 +2,8 @@
  * 管線扣格拆段（純函式）
  *
  * 選取管線的部分格刪除時，同一條管線剩下的格可能斷成好幾段；本檔把「扣掉哪些格」
- * 換算成剩下各段的 waypoints，供 `layoutStore.removeLayoutSelection` 一次寫入。
+ * 換算成剩下各段的 waypoints，供 `layoutStore.removeLayoutSelection` 一次寫入；
+ * 逐格壓成轉角點的 `compressCells` 也供 `pipelineJoin` 共用。
  * 不 import store，不處理 id 與歷史。
  */
 
@@ -48,7 +49,7 @@ export function pipelineCellsInOrder(waypoints: readonly Readonly<Position>[]): 
  * @param cells 依序相鄰的格（至少一格）
  * @returns 壓縮後的 waypoints 副本
  */
-function compressCells(cells: readonly Position[]): Position[] {
+export function compressCells(cells: readonly Position[]): Position[] {
     if (cells.length === 1) return [{ ...cells[0] }, { ...cells[0] }];
     const points: Position[] = [{ ...cells[0] }];
     for (let i = 1; i < cells.length - 1; i++) {

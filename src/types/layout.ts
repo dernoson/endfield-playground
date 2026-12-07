@@ -170,6 +170,31 @@ export interface LayoutSelectionRemoval {
     pipelineCells: readonly PipelineCellRef[];
 }
 
+/** 管線的一端：`start` 為首格（上游），`end` 為末格（下游） */
+export type PipelineEnd = 'start' | 'end';
+
+/**
+ * `layoutStore.extendPipeline` 的輸入：從一條管線的自由端往外畫一段，可選擇同時接上另一條的自由端。
+ *
+ * 從 `end` 延伸時新段接在下游、方向不變；從 `start` 延伸時新段反轉後接在上游（物料流向原線）。  \
+ * 接合時方向必須一致：自 `end` 延伸只能接另一條的 `start`，自 `start` 延伸只能接另一條的 `end`。
+ */
+export interface PipelineExtension {
+    /** 被延伸的管線 uid；接合後的整條沿用此 id */
+    id: string;
+    /** 從哪一端延伸 */
+    at: PipelineEnd;
+    /** 從該端點格往外畫的軸對齊路徑；首點必須是該端點格 */
+    path: readonly Position[];
+    /** 新段另一端接上的管線端點；接合後該管線被併入並刪除。省略則只延伸 */
+    mergeWith?: {
+        /** 被併入的管線 uid */
+        id: string;
+        /** 被接上的那一端 */
+        at: PipelineEnd;
+    };
+}
+
 /**
  * 佈局整體檢查結果；**同時**帶所有類別的問題
  *
