@@ -34,6 +34,7 @@ export const KEYBINDING_ACTIONS: readonly KeybindingAction[] = [
     { id: 'panDown', label: '畫面下移', category: 'canvas', defaultCombo: 'S' },
     { id: 'panLeft', label: '畫面左移', category: 'canvas', defaultCombo: 'A' },
     { id: 'panRight', label: '畫面右移', category: 'canvas', defaultCombo: 'D' },
+    { id: 'resetView', label: '重置視角', category: 'canvas', defaultCombo: 'Home' },
     {
         id: 'resetCanvasTemp',
         label: '重置畫布（暫時性）',

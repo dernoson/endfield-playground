@@ -1565,6 +1565,8 @@ function toggleDrawMedia(media: PortMedia): void {
 onComboTriggered('drawBelt', () => toggleDrawMedia('belt'));
 /** 管道畫線模式鍵（預設 Q） */
 onComboTriggered('drawPipe', () => toggleDrawMedia('pipe'));
+/** 重置視角鍵（預設 Home）：頂欄原本的重置視角鈕已改為格線開關，改由快捷鍵觸發 */
+onComboTriggered('resetView', reset);
 
 /**
  * Esc 離開畫線模式（畫線中則一併取消該條）。
@@ -1693,6 +1695,7 @@ function handleCellClick(position: Position): void {
             :zoom="zoom"
             :screen-to-cell="screenToCell"
             :base-size="canvasStore.canvasSize"
+            :show-grid="canvasStore.showGrid"
             :outside-device-ids="outsideDeviceIds"
             :alerted-device-ids="alertedDeviceIds"
             :pipeline-ends="pipelineEnds"

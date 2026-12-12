@@ -58,6 +58,11 @@ describe('resolvedCombo()', () => {
         expect(store.resolvedCombo('drawPipe')).toBe('Q');
     });
 
+    it('重置視角預設 Home', () => {
+        const store = useKeybindingStore();
+        expect(store.resolvedCombo('resetView')).toBe('Home');
+    });
+
     it('預設鍵位彼此不衝突', () => {
         const combos = KEYBINDING_ACTIONS.map((action) => action.defaultCombo);
         expect(new Set(combos).size).toBe(combos.length);

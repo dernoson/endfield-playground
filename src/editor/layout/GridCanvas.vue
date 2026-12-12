@@ -20,6 +20,8 @@ interface Props {
     devices: readonly DeepReadonly<PlacedDevice>[];
     /** 要顯示的管線 */
     pipelines: readonly DeepReadonly<Pipeline>[];
+    /** 是否畫格線（頂欄格線開關）；預設顯示，只影響格線，不影響基地邊界與其他圖層 */
+    readonly showGrid?: boolean;
     /** L2 依既有衍生連線提供的斷線端點；展示層不自行判定連線是否合法。 */
     readonly disconnectedPipelineEnds?: readonly DisconnectedPipelineEnd[];
     /** L2 已映射的視覺埠點；展示層不讀取機型埠定義或呼叫埠幾何。 */
@@ -169,6 +171,7 @@ const WARNING_ICON_GAP_PX = 6;
 /** 外部傳入的唯讀佈局資料與畫布尺寸 */
 const props = withDefaults(defineProps<Props>(), {
     cellSize: 28,
+    showGrid: true,
     viewportWidth: 640,
     viewportHeight: 400,
     offset: () => ({ x: 0, y: 0 }),
@@ -373,8 +376,8 @@ const renderedPipelines = computed(() =>
             <title>格點佈局；拖曳埠可連線，拖曳設備可移位，拖曳空白或按住滑鼠中鍵可平移</title>
 
             <g :transform="worldTransform">
-                <!-- 格線 -->
-                <g class="stroke-[#595757]" stroke-width="1">
+                <!-- 格線：頂欄格線開關關閉時整組不畫 -->
+                <g v-if="props.showGrid" class="stroke-[#595757]" stroke-width="1">
                     <line
                         v-for="column in columns"
                         :key="`vertical-grid-${column}`"
