@@ -2,13 +2,20 @@
  * 管線端點延伸與接合（純函式）
  *
  * 從一條管線的頭或尾往外畫一段後，換算整條的新 waypoints；可再接上另一條管線的端點併成一條。
- * 供 `layoutStore.extendPipeline` 寫入，也供 L2 畫線預覽用同一套幾何預檢。
- * 不 import store，不處理 id、埠與歷史。
+ * `joinPipelinePath` 只算幾何；`planPipelineExtension` 再加上自由端、連線語意與碰撞檢查，
+ * 供 `layoutStore.extendPipeline` 寫入前與 L2 畫線預覽共用同一套判定（比照 `canPlaceDevice`）。
+ * 不 import store，不產生 id、不進歷史。
  */
 
 import type { Position } from '@/types/euclideanSpace';
-import type { PipelineEnd } from '@/types/layout';
+import type { Connection, Pipeline, PipelineEnd, PipelineExtension } from '@/types/layout';
 import { compressCells, pipelineCellsInOrder } from '@/utils/layout/pipelineSplit';
+import {
+    canConnect,
+    type ConnectLayoutView,
+    type ConnectResult,
+} from '@/utils/layout/connectRules';
+import { assessInvolving, pipelineWaypointsValid } from '@/utils/layout/placementCheck';
 
 /**
  * 兩格是否同一平面格（管線所在層由媒質固定，只比 xy）。
@@ -74,4 +81,121 @@ export function joinPipelinePath(
     if (keys.size !== cells.length) return null;
     const z = base[0].z;
     return compressCells(cells.map((cell) => ({ x: cell.x, y: cell.y, z })));
+}
+
+/** `planPipelineExtension` 的輸入佈局：設備、管線與目前的衍生連線（判斷自由端用） */
+export interface PipelineExtensionLayout extends ConnectLayoutView {
+    /** 目前每條管線的衍生連線；端點接著埠時該端不是自由端 */
+    connections: readonly Connection[];
+}
+
+/**
+ * 延伸預檢結果；不寫入任何東西。失敗時依原因分開，讓 L2 給對應的提示、store 轉成 `PlacementResult`。
+ * - `missing`：管線找不到、不唯一，或 `mergeWith` 指向自己
+ * - `invalid`：媒質不同、端點接著埠、接合後路徑不合法，或碰撞檢查回 invalid
+ * - `path`：幾何接不起來（首點不是端點格、沒多畫任何格、方向相衝、自交或成環）
+ * - `connect`：接合後的整條違反 {@link canConnect}
+ * - `overlap`：接合後的整條與其他物件重疊
+ */
+export type PipelineExtensionPlan =
+    | {
+          ok: true;
+          /** 寫入後的完整管線清單：被延伸的換成接合後的整條、位置不變，被併入的移除 */
+          pipelines: Pipeline[];
+      }
+    | {
+          ok: false;
+          /** 失敗原因 */
+          reason: 'missing' | 'invalid' | 'path';
+          /** 相關的管線 id */
+          invalidIds: string[];
+      }
+    | {
+          ok: false;
+          /** 失敗原因 */
+          reason: 'connect';
+          /** `canConnect` 的失敗結果，供 `describeConnectFailure` 轉成訊息 */
+          connect: Exclude<ConnectResult, { ok: true }>;
+          /** 相關的管線 id */
+          invalidIds: string[];
+      }
+    | {
+          ok: false;
+          /** 失敗原因 */
+          reason: 'overlap';
+          /** 重疊的 id 配對 */
+          conflicts: [string, string][];
+      };
+
+/**
+ * 延伸（與接合）前預檢：算出接合後的整條，排除原本的兩條再做連線語意與碰撞檢查。
+ * 不寫入 store、不產生 id、不進歷史；`layoutStore.extendPipeline` 與 L2 畫線預覽都呼叫本函式。
+ *
+ * @param extension 被延伸的管線、端點、新畫的路徑與可選的接合對象
+ * @param layout 目前的設備、管線與衍生連線
+ * @returns 可行時帶寫入後的管線清單；不可行時帶原因
+ * @example
+ * const plan = planPipelineExtension(
+ *     { id: 'p1', at: 'end', path: [p(3, 0), p(3, 2)] },
+ *     { devices, pipelines, connections },
+ * );
+ * if (plan.ok) pipelines = plan.pipelines;
+ */
+export function planPipelineExtension(
+    extension: PipelineExtension,
+    layout: PipelineExtensionLayout,
+): PipelineExtensionPlan {
+    const { id, at, path, mergeWith } = extension;
+    const target = layout.pipelines.filter((p) => p.id === id);
+    if (target.length !== 1) return { ok: false, reason: 'missing', invalidIds: [id] };
+    const pipeline = target[0];
+    const merged = mergeWith ? layout.pipelines.filter((p) => p.id === mergeWith.id) : [];
+    if (mergeWith && (mergeWith.id === id || merged.length !== 1)) {
+        return { ok: false, reason: 'missing', invalidIds: [mergeWith.id] };
+    }
+    const other = merged[0] as Pipeline | undefined;
+    if (other && other.media !== pipeline.media) {
+        return { ok: false, reason: 'invalid', invalidIds: [id, other.id] };
+    }
+
+    /** 端點接著埠時不是自由端：延伸會讓原本的連線斷開，語意不明 */
+    const isFree = (pipelineId: string, end: PipelineEnd): boolean => {
+        const connection = layout.connections.find((c) => c.pipelineId === pipelineId);
+        return !(end === 'start' ? connection?.from : connection?.to);
+    };
+    if (!isFree(id, at)) return { ok: false, reason: 'invalid', invalidIds: [id] };
+    if (other && mergeWith && !isFree(other.id, mergeWith.at)) {
+        return { ok: false, reason: 'invalid', invalidIds: [other.id] };
+    }
+
+    const waypoints = joinPipelinePath(
+        pipeline.waypoints,
+        at,
+        path,
+        other && mergeWith ? { waypoints: other.waypoints, at: mergeWith.at } : undefined,
+    );
+    if (!waypoints) {
+        return { ok: false, reason: 'path', invalidIds: other ? [id, other.id] : [id] };
+    }
+    const joined: Pipeline = { ...pipeline, waypoints };
+    if (!pipelineWaypointsValid(joined)) return { ok: false, reason: 'invalid', invalidIds: [id] };
+
+    /** 原本兩條不算在佈局內，否則會跟自己搶同一個埠 */
+    const rest = layout.pipelines.filter((p) => p.id !== id && p.id !== other?.id);
+    const connect = canConnect(
+        { media: joined.media, waypoints: joined.waypoints },
+        { devices: layout.devices, pipelines: rest },
+    );
+    if (!connect.ok) return { ok: false, reason: 'connect', connect, invalidIds: [id] };
+
+    const pipelines = layout.pipelines.flatMap((p) =>
+        p.id === id ? [joined] : p.id === other?.id ? [] : [p],
+    );
+    const placement = assessInvolving(layout.devices, pipelines, new Set([id]));
+    if (!placement.ok) {
+        return placement.reason === 'overlap'
+            ? placement
+            : { ok: false, reason: 'invalid', invalidIds: placement.invalidIds ?? [id] };
+    }
+    return { ok: true, pipelines };
 }

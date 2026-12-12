@@ -30,7 +30,6 @@ import type {
     PlacementResult,
     PlacedDevice,
     Pipeline,
-    PipelineEnd,
     PipelineExtension,
 } from '@/types/layout';
 import { HistoryRecordType } from '@/types/history';
@@ -45,7 +44,7 @@ import {
 } from '@/utils/layout/placementCheck';
 import { canConnect } from '@/utils/layout/connectRules';
 import { pipelineCellsInOrder, splitPipelineCells } from '@/utils/layout/pipelineSplit';
-import { joinPipelinePath } from '@/utils/layout/pipelineJoin';
+import { planPipelineExtension } from '@/utils/layout/pipelineJoin';
 import { useHistoryStore } from '@/store/historyStore';
 
 /**
@@ -419,16 +418,26 @@ export const useLayoutStore = defineStore('layout', () => {
     }
 
     /**
+     * 整批刪除設備前的 id 檢查，`removeDevices` 與 `removeLayoutSelection` 共用。
+     *
+     * @param ids 要刪除的設備 uid
+     * @returns 找不到、不唯一或在清單中重複列出的 id（重複列出的每次重複各一筆）；全合法時為空陣列
+     */
+    function findInvalidDeviceIds(ids: readonly string[]): string[] {
+        return ids.filter(
+            (id, index) =>
+                ids.indexOf(id) !== index || devices.value.filter((d) => d.id === id).length !== 1,
+        );
+    }
+
+    /**
      * 一次刪除多台設備，整批一個歷史步驟；管線保留（可變成斷線）。
      * 任一 id 找不到、不唯一或重複列出時整批不刪，回 invalid。
      *
      * @param ids 設備 uid
      */
     function removeDevices(ids: readonly string[]): PlacementResult {
-        const invalidIds = ids.filter(
-            (id, index) =>
-                ids.indexOf(id) !== index || devices.value.filter((d) => d.id === id).length !== 1,
-        );
+        const invalidIds = findInvalidDeviceIds(ids);
         if (invalidIds.length > 0) {
             return { ok: false, reason: 'invalid', invalidIds };
         }
@@ -550,11 +559,7 @@ export const useLayoutStore = defineStore('layout', () => {
      */
     function removeLayoutSelection(selection: LayoutSelectionRemoval): PlacementResult {
         const { deviceIds, pipelineCells } = selection;
-        const invalidDeviceIds = deviceIds.filter(
-            (id, index) =>
-                deviceIds.indexOf(id) !== index ||
-                devices.value.filter((d) => d.id === id).length !== 1,
-        );
+        const invalidDeviceIds = findInvalidDeviceIds(deviceIds);
         /** 依管線分組被選的格，同時檢查每格確實在該管線上 */
         const cellsByPipeline = new Map<string, { x: number; y: number }[]>();
         const invalidPipelineIds = new Set<string>();
@@ -634,6 +639,7 @@ export const useLayoutStore = defineStore('layout', () => {
      * - 接合後的整條違反 {@link canConnect}（另一端接埠的方向／媒質／單埠單線）
      *
      * 接合後的整條與其他物件重疊時回 overlap、不寫入（同 {@link addPipeline}）。
+     * 判定全部交給 `planPipelineExtension`（L2 畫線預覽用同一個函式），本 action 只負責寫入與歷史。
      *
      * @param extension 被延伸的管線、端點、新畫的路徑與可選的接合對象
      * @example
@@ -645,60 +651,25 @@ export const useLayoutStore = defineStore('layout', () => {
      * })
      */
     function extendPipeline(extension: PipelineExtension): PlacementResult {
-        const { id, at, path, mergeWith } = extension;
-        const invalid = (ids: string[]): PlacementResult => ({
-            ok: false,
-            reason: 'invalid',
-            invalidIds: ids,
+        const plan = planPipelineExtension(extension, {
+            devices: devices.value,
+            pipelines: pipelines.value,
+            connections: connections.value,
         });
-        const target = pipelines.value.filter((p) => p.id === id);
-        if (target.length !== 1) return invalid([id]);
-        const pipeline = target[0];
-        const merged = mergeWith ? pipelines.value.filter((p) => p.id === mergeWith.id) : [];
-        if (mergeWith && (mergeWith.id === id || merged.length !== 1)) {
-            return invalid([mergeWith.id]);
+        if (!plan.ok) {
+            return plan.reason === 'overlap'
+                ? { ok: false, reason: 'overlap', conflicts: plan.conflicts }
+                : { ok: false, reason: 'invalid', invalidIds: plan.invalidIds };
         }
-        const other = merged[0] as Pipeline | undefined;
-        if (other && other.media !== pipeline.media) return invalid([id, other.id]);
-
-        /** 端點接著埠時不是自由端：延伸會讓原本的連線斷開，語意不明 */
-        const isFree = (pipelineId: string, end: PipelineEnd): boolean => {
-            const connection = connections.value.find((c) => c.pipelineId === pipelineId);
-            return !(end === 'start' ? connection?.from : connection?.to);
-        };
-        if (!isFree(id, at)) return invalid([id]);
-        if (other && mergeWith && !isFree(other.id, mergeWith.at)) return invalid([other.id]);
-
-        const waypoints = joinPipelinePath(
-            pipeline.waypoints,
-            at,
-            path,
-            other && mergeWith ? { waypoints: other.waypoints, at: mergeWith.at } : undefined,
-        );
-        if (!waypoints) return invalid(other ? [id, other.id] : [id]);
-        const joined: Pipeline = { ...clonePipeline(pipeline), waypoints };
-        if (!pipelineWaypointsValid(joined)) return invalid([id]);
-
-        /** 原本兩條不算在佈局內，否則會跟自己搶同一個埠 */
-        const rest = pipelines.value.filter((p) => p.id !== id && p.id !== other?.id);
-        const connectCheck = canConnect(
-            { media: joined.media, waypoints: joined.waypoints },
-            { devices: devices.value, pipelines: rest },
-        );
-        if (!connectCheck.ok) return invalid([id]);
 
         const before = pipelines.value.map(clonePipeline);
-        const after = before.flatMap((p) =>
-            p.id === id ? [clonePipeline(joined)] : p.id === other?.id ? [] : [p],
-        );
-        const result = assessInvolving(devices.value, after, new Set([id]));
-        if (!result.ok) return result;
-
+        const after = plan.pipelines.map(clonePipeline);
+        const { id, mergeWith } = extension;
         const historyStore = useHistoryStore();
         historyStore.execute({
             id: crypto.randomUUID(),
             type: HistoryRecordType.MachineConnection,
-            label: other ? `佈局接合管線 ${id}、${other.id}` : `佈局延伸管線 ${id}`,
+            label: mergeWith ? `佈局接合管線 ${id}、${mergeWith.id}` : `佈局延伸管線 ${id}`,
             execute() {
                 pipelines.value = after.map(clonePipeline);
             },

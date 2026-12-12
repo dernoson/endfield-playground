@@ -32,7 +32,7 @@ import type {
     PortRef,
 } from '@/types/layout';
 import { compressCells, pipelineCellsInOrder } from '@/utils/layout/pipelineSplit';
-import { joinPipelinePath } from '@/utils/layout/pipelineJoin';
+import { planPipelineExtension } from '@/utils/layout/pipelineJoin';
 import type { PortMedia, PortSide } from '@/types/machine';
 import { getMachineMode, type PortDef } from '@/types/machine';
 import { portPointOnMachine, resolveDisplayGrid, rotatePort } from '@/utils/portUtils';
@@ -900,39 +900,28 @@ function addDrawBend(): void {
 }
 
 /**
- * 延伸或接合的預檢：以 L1 同一套幾何算出接合後的整條，排除原本的兩條再做語意與碰撞預檢。
+ * 延伸或接合的預檢：交給 L1 `planPipelineExtension`（與 `extendPipeline` 寫入前同一套判定），
+ * 只在這裡把失敗原因轉成提示文字。
  * @param extension 要交給 `extendPipeline` 的內容
- * @param media 媒質
  * @returns 是否可行與拒絕原因
  */
-function precheckExtension(
-    extension: PipelineExtension,
-    media: PortMedia,
-): { ok: boolean; message: string | null } {
-    const base = layoutStore.pipelines.find((p) => p.id === extension.id);
-    const other = extension.mergeWith
-        ? layoutStore.pipelines.find((p) => p.id === extension.mergeWith?.id)
-        : undefined;
-    if (!base || (extension.mergeWith && !other)) return { ok: false, message: '管線已不存在' };
-    const waypoints = joinPipelinePath(
-        base.waypoints,
-        extension.at,
-        extension.path,
-        other && extension.mergeWith
-            ? { waypoints: other.waypoints, at: extension.mergeWith.at }
-            : undefined,
-    );
-    if (!waypoints) return { ok: false, message: '管線路徑與現有設備或管線重疊' };
-    const joined: Pipeline = { id: base.id, media, waypoints };
-    const layout = layoutForPrecheck();
-    const rest = layout.pipelines.filter((p) => p.id !== base.id && p.id !== other?.id);
-    const semantic = canConnect(joined, { devices: layout.devices, pipelines: rest });
-    if (!semantic.ok) return { ok: false, message: describeConnectFailure(semantic) };
-    const placement = assessInvolving(layout.devices, [...rest, joined], new Set([joined.id]));
-    return {
-        ok: placement.ok,
-        message: placement.ok ? null : describePlacementFailure(placement),
-    };
+function precheckExtension(extension: PipelineExtension): { ok: boolean; message: string | null } {
+    const plan = planPipelineExtension(extension, {
+        ...layoutForPrecheck(),
+        connections: layoutStore.connections,
+    });
+    if (plan.ok) return { ok: true, message: null };
+    switch (plan.reason) {
+        case 'missing':
+            return { ok: false, message: '管線已不存在' };
+        case 'path':
+            /** 折返、繞回自身或方向相衝：與一般畫線的自交一樣以重疊提示 */
+            return { ok: false, message: '管線路徑與現有設備或管線重疊' };
+        case 'connect':
+            return { ok: false, message: describeConnectFailure(plan.connect) };
+        default:
+            return { ok: false, message: describePlacementFailure(plan) };
+    }
 }
 
 /**
@@ -970,7 +959,7 @@ const drawCandidate = computed(() => {
     }
     if (extension) {
         const request = extension;
-        const check = precheckExtension(request, draft.media);
+        const check = precheckExtension(request);
         return { path, merging, ...check, commit: () => layoutStore.extendPipeline(request) };
     }
 
