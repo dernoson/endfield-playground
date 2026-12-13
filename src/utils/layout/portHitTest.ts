@@ -38,6 +38,12 @@ export interface HitTestPortOptions {
      */
     hitRadiusCells?: number;
     /**
+     * 熱區形狀；預設 `'circle'`（以 `hitRadiusCells` 為半徑的圓）。
+     * `'square'`：以埠為中心、半邊長為 `hitRadiusCells` 的正方形（`max(|dx|, |dy|) ≤ 半徑`），
+     * 半徑 0.5 時即以埠為中心的一整格。多埠同時命中時仍取歐氏距離最近者。
+     */
+    hitShape?: 'circle' | 'square';
+    /**
      * 同點／等距多埠時優先的方向（比照 {@link findPortAt}）。
      * C1 L2：開始拖線傳 `'output'`，放開時傳 `'input'`。
      * 未指定時等距取展開掃描序較前者。
@@ -68,8 +74,8 @@ interface PortHitTarget {
  *
  * - 輸入慣例：連續格座標，原點為格左上角（非整數合法；像素換算由 L2 完成）
  * - 熱區圓心＝旋轉後設備邊上的埠邊心（{@link portPointOnMachine}）；與外側錨點格無關
- * - 距離＝點到圓心的歐氏距離（格）
- * - 多埠同時在半徑內：**距離最近**者勝
+ * - 距離＝點到圓心的歐氏距離（格）；`hitShape: 'square'` 時熱區改為正方形，排序仍用歐氏距離
+ * - 多埠同時在熱區內：**距離最近**者勝
  * - 距離相同（含浮點誤差內）：若有 `prefer` 則優先 `portType === prefer`；否則取展開掃描序較前者
  *
  * @param point 連續格座標（原點＝格左上角）
@@ -85,6 +91,7 @@ export function hitTestPortAt(
 ): PortHitResult | null {
     const radius = options?.hitRadiusCells ?? DEFAULT_HIT_RADIUS_CELLS;
     const radiusSq = radius * radius;
+    const square = options?.hitShape === 'square';
     const prefer = options?.prefer;
     const targets = collectPortHitTargets(devices, getMachine);
 
@@ -95,7 +102,8 @@ export function hitTestPortAt(
         const dx = point.x - target.x;
         const dy = point.y - target.y;
         const distSq = dx * dx + dy * dy;
-        if (distSq > radiusSq) {
+        const inside = square ? Math.max(Math.abs(dx), Math.abs(dy)) <= radius : distSq <= radiusSq;
+        if (!inside) {
             continue;
         }
         /** 明顯較近 → 直接勝出；等距時保留掃描序較前者（除非 `prefer` 指定另一方向） */

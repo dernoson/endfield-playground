@@ -4,6 +4,7 @@
  *
  * 選取／平移／管線三種工具不在設計稿頂欄上：平移用按住空白鍵或中鍵拖曳，
  * 管線從設備的埠拖出，或按 P（`toggleConnectTool`，由 useShortcuts 全域監聽）。
+ * 設計稿 `button frame` 那顆圓鈕是格線開關（W1207 會議），重置視角改由快捷鍵 `resetView`（預設 Home，LayoutView 監聽）。
  */
 import { computed } from 'vue';
 import { storeToRefs } from 'pinia';
@@ -17,9 +18,9 @@ import { useKeybindingStore } from '@/store/keybindingStore';
 import { useLayoutStore } from '@/store/layoutStore';
 import { parseBlueprint, serializeBlueprint } from '@/utils/layout/blueprintIo';
 
-/** 畫布視圖 store：讀寫目前選定的基地區域 */
+/** 畫布視圖 store：讀寫目前選定的基地區域與格線開關 */
 const canvasStore = useCanvasStore();
-const { baseRegion } = storeToRefs(canvasStore);
+const { baseRegion, showGrid } = storeToRefs(canvasStore);
 /** 歷史 store：只用 undo／redo 與 canUndo／canRedo（CLAUDE.md §5） */
 const historyStore = useHistoryStore();
 /** 快捷鍵 store：設定鈕開啟快捷鍵設定面板 */
@@ -107,6 +108,7 @@ fileDialog.onChange(async (files) => {
         :can-undo="historyStore.canUndo"
         :can-redo="historyStore.canRedo"
         :zoom="zoom"
+        :show-grid="showGrid"
         :min-zoom="viewport?.minZoom ?? 0.25"
         :max-zoom="viewport?.maxZoom ?? 4"
         @open-settings="keybindingStore.openSettingsPanel()"
@@ -115,7 +117,7 @@ fileDialog.onChange(async (files) => {
         @update:base-region="handleBaseRegionChange"
         @undo="historyStore.undo()"
         @redo="historyStore.redo()"
-        @reset-view="viewport?.reset()"
+        @toggle-grid="canvasStore.toggleGrid()"
         @update:zoom="handleZoom"
     />
 </template>

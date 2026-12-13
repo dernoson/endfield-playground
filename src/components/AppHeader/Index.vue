@@ -17,8 +17,10 @@ const props = defineProps<{
     canUndo: boolean;
     /** 是否有可重做的操作 */
     canRedo: boolean;
-    /** 目前縮放倍率；畫布未就緒時為 `null`，縮放與重置視角停用 */
+    /** 目前縮放倍率；畫布未就緒時為 `null`，縮放滑桿停用 */
     zoom: number | null;
+    /** 畫布目前是否顯示格線；格線鈕以 `aria-pressed` 反映 */
+    showGrid: boolean;
     /** 縮放下限 */
     minZoom: number;
     /** 縮放上限 */
@@ -38,8 +40,8 @@ const emit = defineEmits<{
     (e: 'undo'): void;
     /** 點擊重做 */
     (e: 'redo'): void;
-    /** 點擊取景框鈕（重置視角） */
-    (e: 'reset-view'): void;
+    /** 點擊格線鈕（切換格線顯示） */
+    (e: 'toggle-grid'): void;
     /** 拖動縮放滑桿，回傳新的倍率 */
     (e: 'update:zoom', value: number): void;
 }>();
@@ -79,7 +81,7 @@ const SQUARE_BUTTON_UI = {
     leadingIcon: 'size-[25px] text-white',
 };
 
-/** 圓鈕（復原、重做、取景框）共用樣式：55×55 圓形 */
+/** 圓鈕（復原、重做、格線）共用樣式：55×55 圓形 */
 const ROUND_BUTTON_UI = {
     base: 'size-[55px] justify-center rounded-full bg-[#4e4e4e] hover:bg-[#5a5a5a] disabled:bg-[#4e4e4e] disabled:opacity-40',
     leadingIcon: 'size-[25px] text-white',
@@ -170,14 +172,15 @@ const ROUND_BUTTON_UI = {
                 aria-label="重做"
                 @click="emit('redo')"
             />
+            <!-- 格線開關：設計稿 `button frame`（2167:195）的井字圖示 -->
             <UButton
-                icon="i-lucide-crop"
+                icon="i-lucide-grid-3x3"
                 color="neutral"
                 variant="ghost"
                 :ui="ROUND_BUTTON_UI"
-                :disabled="props.zoom === null"
-                aria-label="重置視角"
-                @click="emit('reset-view')"
+                :aria-pressed="props.showGrid"
+                aria-label="顯示格線"
+                @click="emit('toggle-grid')"
             />
 
             <!-- 縮放膠囊 244×55、圓角 25：放大鏡＋長條（底 #3C3C3C、填色 #DADADA） -->
