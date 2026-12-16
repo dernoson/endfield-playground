@@ -5,12 +5,11 @@
 | 給誰 | 主編（dernoson） |
 | 撰寫 | aaaaa，2026-12-17 |
 | 依據 | 你 12/17 的待辦，以及已指定的 #109、#110、#111 |
-| 工單 | [WEEK_20261214](../../WEEK_20261214.md) v1.0 |
+| 工單 | [WEEK_20261214](../../WEEK_20261214.md) v1.1 |
 | 怎麼驗 | [ACCEPT_1214](./ACCEPT_1214.md) |
-| 大綱 | [ROADMAP_OUTLINE](../../../roadmap/ROADMAP_OUTLINE.md) **v1.36** |
+| 大綱 | [ROADMAP_OUTLINE](../../../roadmap/ROADMAP_OUTLINE.md) **v1.37** |
 | 本週改了什麼 | 只有文件。沒有改 `src/` |
-
-請在 PR 上回「同意」，或指出要改的條號。沒點到的條，派工先照下面執行。
+| 主編 | **已同意**。[#112](https://github.com/dernoson/endfield-playground/pull/112) approve（2026-12-17）。沒有改條。下面八條照原文執行 |
 
 ---
 

@@ -1,11 +1,11 @@
 # Roadmap 大綱｜2026-08-23 → 2026-12-27
 
-**版本：** v1.36（2026-12-17；W1214 四個畫面缺口）
+**版本：** v1.37（2026-12-17；主編已同意 W1214）
 **建立日期：** 2026-08-22
 **規劃：** aaaaa
 **守門與合入：** dernoson（主編）
 **上游來源：** 主編提出並確認的 ROADMAP v0.2（決策層原始文件，未公開；其內容已完整拆進本檔與 `detail/`）
-**狀態總覽：** **M1／M2 功能門檻成立。** **W1109 結算（11/22）：** 過 V1（POC 底層；**#94 於 11-23 合**）、V2（#89／#90）、V5／V6（#92／#93 供電樁）、V9。未過 V3（paper 無連結）、V7（**#84 OPEN MERGEABLE**）。V8 JSON 不擋（**#95 OPEN**）。**DeviceShape／Electric 已合但未接正式畫布。** **2026-11-23：** M4 週派工見 [WEEK_20261123](../work_dispatch/WEEK_20261123.md) **v1.1**——toby 合 #84（只修職責小問題）並陪 harry；harry 只接一般設備一處上畫布；paper↔shirone 群組合議左欄；goodmorning 改派 `PipelineShape` 擁塞、MBD 改供電樁核對；azure 先 #95；aaaaa 更新 D5。**2026-12-01 W1123 結算：** [#84](https://github.com/dernoson/endfield-playground/pull/84)（11-28）、[#98](https://github.com/dernoson/endfield-playground/pull/98)（D5 文件，11-28）、[#99](https://github.com/dernoson/endfield-playground/pull/99)（一般設備上畫布，11-28）、[#95](https://github.com/dernoson/endfield-playground/pull/95)（JSON 純函式，11-29）已合。#96 已關。**OPEN＝0。** V1／V2／V6／V8 過；V7 文件條件過、8 步勾選欄仍空。V3／V4 未過。V5 加分未過。**M4 程式條件成立，現場勾選未回寫，不標全過。** **2026-12-01：** 驗收標竿延到 **2026-12-27**（該月最後一個週日）。11/29 會議缺口見 [WEEK_20261130](../work_dispatch/WEEK_20261130.md)。**2026-12-17 W1207 結算：** [#107](https://github.com/dernoson/endfield-playground/pull/107)、[#108](https://github.com/dernoson/endfield-playground/pull/108) 已合。**OPEN＝0。** 頂欄格線、畫線、管線選取與刪除、拿取旋轉在 master。物件面板關閉未交。設計稿仍無連結。供電範圍加分未交。M4 不標全過。**2026-12-17 派工：** 主編附圖四項排給 L2／L3，窗口收到 12/27。#109、#110、#111 只標編號。流程視角這段不派。見 [WEEK_20261214](../work_dispatch/WEEK_20261214.md)。
+**狀態總覽：** **M1／M2 功能門檻成立。** **W1109 結算（11/22）：** 過 V1（POC 底層；**#94 於 11-23 合**）、V2（#89／#90）、V5／V6（#92／#93 供電樁）、V9。未過 V3（paper 無連結）、V7（**#84 OPEN MERGEABLE**）。V8 JSON 不擋（**#95 OPEN**）。**DeviceShape／Electric 已合但未接正式畫布。** **2026-11-23：** M4 週派工見 [WEEK_20261123](../work_dispatch/WEEK_20261123.md) **v1.1**——toby 合 #84（只修職責小問題）並陪 harry；harry 只接一般設備一處上畫布；paper↔shirone 群組合議左欄；goodmorning 改派 `PipelineShape` 擁塞、MBD 改供電樁核對；azure 先 #95；aaaaa 更新 D5。**2026-12-01 W1123 結算：** [#84](https://github.com/dernoson/endfield-playground/pull/84)（11-28）、[#98](https://github.com/dernoson/endfield-playground/pull/98)（D5 文件，11-28）、[#99](https://github.com/dernoson/endfield-playground/pull/99)（一般設備上畫布，11-28）、[#95](https://github.com/dernoson/endfield-playground/pull/95)（JSON 純函式，11-29）已合。#96 已關。**OPEN＝0。** V1／V2／V6／V8 過；V7 文件條件過、8 步勾選欄仍空。V3／V4 未過。V5 加分未過。**M4 程式條件成立，現場勾選未回寫，不標全過。** **2026-12-01：** 驗收標竿延到 **2026-12-27**（該月最後一個週日）。11/29 會議缺口見 [WEEK_20261130](../work_dispatch/WEEK_20261130.md)。**2026-12-17 W1207 結算：** [#107](https://github.com/dernoson/endfield-playground/pull/107)、[#108](https://github.com/dernoson/endfield-playground/pull/108) 已合。**OPEN＝0。** 頂欄格線、畫線、管線選取與刪除、拿取旋轉在 master。物件面板關閉未交。設計稿仍無連結。供電範圍加分未交。M4 不標全過。**2026-12-17 派工：** 主編附圖四項排給 L2／L3，窗口收到 12/27。#109、#110、#111 只標編號。流程視角這段不派。見 [WEEK_20261214](../work_dispatch/WEEK_20261214.md)。**同日：** 主編同意 [#112](https://github.com/dernoson/endfield-playground/pull/112)，八條照原文。
 
 > 標記說明：`[ ]` 未開始 / `[~]` 進行中 / `[x]` 完成 / `[!]` 封鎖中（等待依賴）
 
@@ -399,6 +399,7 @@ R-E 跨月支撐（貫穿；含人力／門檻縮小裁示）
 
 | 版 | 日期 | 說明 |
 |----|------|------|
+| **v1.37** | **2026-12-17** | **主編同意 [#112](https://github.com/dernoson/endfield-playground/pull/112)。** W1214 八條照原文。M4 不標全過 |
 | **v1.36** | **2026-12-17** | **W1214。** 主編附圖四項排給 L2／L3，窗口收到 12/27。#109、#110、#111 只標編號。流程視角這段不派。M4 不標全過 |
 | **v1.35** | **2026-12-17** | **W1207 結算。** #107、#108 已合，OPEN＝0。頂欄格線、畫線、管線選取與刪除、拿取旋轉在 master。物件面板關閉未交。設計稿仍無連結。供電範圍加分未交。M4 不標全過。下週工單未發 |
 | **v1.34** | **2026-12-08** | **依 PR #107 回覆。** harry 認領畫線、選取、旋轉、埠熱區，本週整理接口並做頂欄。toby 不重做，新工作後續再派。`dev/cake1207` 不整支合入 |

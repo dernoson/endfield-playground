@@ -2,10 +2,10 @@
 
 | meta | value |
 |------|-------|
-| version | **v3.32（2026-12-17；W1214）** |
-| 本週區間 | **2026-12-14 → 2026-12-27**（[WEEK_20261214](./WEEK_20261214.md) **v1.0**） |
+| version | **v3.33（2026-12-17；主編已同意 W1214）** |
+| 本週區間 | **2026-12-14 → 2026-12-27**（[WEEK_20261214](./WEEK_20261214.md) **v1.1**；主編已同意） |
 | 上週區間 | 2026-12-07 → 2026-12-13（[WEEK_20261207](./WEEK_20261207.md) **v1.3**；已結算） |
-| 上游 | [ROADMAP_OUTLINE](../roadmap/ROADMAP_OUTLINE.md) **v1.36** |
+| 上游 | [ROADMAP_OUTLINE](../roadmap/ROADMAP_OUTLINE.md) **v1.37** |
 
 ---
 
@@ -33,7 +33,7 @@
 | [dernoson](./dernoson/1214/) | [D0](./dernoson/1214/W1214-D0_gate.md) | 守閘 |
 | [casey](./casey/README.md) | — | **已退出，不再派工** |
 
-上週工單在各人的 `1207/`。怎麼驗：[ACCEPT_1214](./aaaaa/1214/ACCEPT_1214.md)。請主編看 [CONFIRM_1214](./aaaaa/1214/CONFIRM_1214.md)。
+上週工單在各人的 `1207/`。怎麼驗：[ACCEPT_1214](./aaaaa/1214/ACCEPT_1214.md)。主編已同意 [CONFIRM_1214](./aaaaa/1214/CONFIRM_1214.md)（[#112](https://github.com/dernoson/endfield-playground/pull/112)）。
 
 ---
 
@@ -59,6 +59,6 @@
 
 | 檔 | 狀態 |
 |----|------|
-| WEEK_20261214 | **v1.0**（四個畫面缺口，窗口收到 12/27） |
+| WEEK_20261214 | **v1.1**（主編已同意 #112） |
 | WEEK_20261207 | **v1.3**（已結算。#108 已合） |
-| ROADMAP_OUTLINE | **v1.36** |
+| ROADMAP_OUTLINE | **v1.37**（主編已同意 #112） |

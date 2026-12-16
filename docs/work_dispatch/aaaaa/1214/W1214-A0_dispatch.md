@@ -22,5 +22,5 @@
 
 ## 1. DoD
 
-- [ ] 主編在 CONFIRM 上點過，或指出要改的條
+- [x] 主編已同意 [#112](https://github.com/dernoson/endfield-playground/pull/112)，沒有改條
 - [ ] 這段沒有 aaaaa 的功能 PR
