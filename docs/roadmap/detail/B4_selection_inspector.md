@@ -8,8 +8,8 @@
 | 建議主責／備援 | L2 攤平（toby／harry 暫定）＋L3 呈現（MBD／goodmorning）／aaaaa |
 | 性質 | 接線 ＋ 畫面 |
 | 依賴 | [A2](./A2_grid_and_port_alignment.md)、[B2](./B2_placement_chain.md) |
-| 狀態 | `[~]`；正式頁已接 `MachineCard`。**W1123：** 一般設備已掛 `DeviceShape`（#99）。**2026-12-08：** 物件資訊卡已換成新版（#101、#106）。設計稿仍無打得開的連結。管線選取不在 master |
-| 最後更新 | **2026-12-08** |
+| 狀態 | `[~]`；正式頁已接 `MachineCard`。**W1123：** 一般設備已掛 `DeviceShape`（#99）。**2026-12-08：** 物件資訊卡已換成新版（#101、#106）。**2026-12-17：** 管線選取與刪除已隨 [#108](https://github.com/dernoson/endfield-playground/pull/108) 進 master。設計稿仍無打得開的連結。面板關閉未交。**同日派工：** 配方列的「正在運作中」與置頂、存貨口存入物，元件已有、正式頁沒接上。見 [WEEK_20261214](../../work_dispatch/WEEK_20261214.md) |
+| 最後更新 | **2026-12-17** |
 
 ---
 
