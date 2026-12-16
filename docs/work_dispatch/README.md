@@ -2,10 +2,10 @@
 
 | meta | value |
 |------|-------|
-| version | **v3.30（2026-12-08；harry 認領畫布）** |
-| 本週區間 | **2026-12-07 → 2026-12-13**（[WEEK_20261207](./WEEK_20261207.md) **v1.2**） |
-| 上週區間 | 2026-11-30 → 2026-12-06（[WEEK_20261130](./WEEK_20261130.md) **v1.1**；已結算） |
-| 上游 | [ROADMAP_OUTLINE](../roadmap/ROADMAP_OUTLINE.md) **v1.34** |
+| version | **v3.33（2026-12-17；主編已同意 W1214）** |
+| 本週區間 | **2026-12-14 → 2026-12-27**（[WEEK_20261214](./WEEK_20261214.md) **v1.1**；主編已同意） |
+| 上週區間 | 2026-12-07 → 2026-12-13（[WEEK_20261207](./WEEK_20261207.md) **v1.3**；已結算） |
+| 上游 | [ROADMAP_OUTLINE](../roadmap/ROADMAP_OUTLINE.md) **v1.37** |
 
 ---
 
@@ -13,27 +13,27 @@
 
 | 你想知道 | 打開 |
 |----------|------|
-| **我這週要交什麼** | 下表 **1207** |
-| 這週全隊／驗收 | [WEEK_20261207.md](./WEEK_20261207.md) |
-| **檔案鎖** | [WEEK_20261207.md](./WEEK_20261207.md) §2.2 |
+| **我這週要交什麼** | 下表 **1214** |
+| 這週全隊／驗收 | [WEEK_20261214.md](./WEEK_20261214.md)、[ACCEPT_1214](./aaaaa/1214/ACCEPT_1214.md) |
+| **檔案鎖** | [WEEK_20261214.md](./WEEK_20261214.md) §2.2 |
 | L1 API／詞彙 | [`/dev/l1-contract-lab`](../aaaaa/dev/USAGE_l1_contract_lab.md)、[LAB 指南](./aaaaa/1018/LAB_l1_contract_guide.md) |
 
-### 本週（12/07–12/13｜頂欄與 harry 認領）
+### 本週（12/14–12/27｜四個畫面缺口）
 
 | code | 工單 | 一句話 |
 |------|------|--------|
-| [harry](./harry/1207/) | [H1](./harry/1207/W1207-H1_nav_grid_and_icons.md) | 認領畫線與選取。本週整理接口，並做頂欄 |
-| [toby](./toby/1207/) | [T1](./toby/1207/W1207-T1_pipeline_bend_and_select.md) | 不重做管線。新工作後續再派 |
-| [shirone](./shirone/1207/) | [S1](./shirone/1207/W1207-S1_machinecard_cleanup.md) | MachineCard 整理成一套，並能關閉 |
-| [paper](./paper/1207/) | [P1](./paper/1207/W1207-P1_header_and_close.md) | 頂欄樣式、關閉、物件圖跟上實作 |
-| [MBD](./MBD/1207/) | [M1](./MBD/1207/W1207-M1_pipeline_connecting_style.md) | 預覽在 harry 認領裡。本週不改 |
-| [azure9572](./azure9572/1207/) | [Z1](./azure9572/1207/W1207-Z1_power_range.md) | 供電範圍純函式。不進 POC |
-| [goodmorning](./goodmorning/1207/) | [G0](./goodmorning/1207/W1207-G0_pause.md) | 本週不派 |
-| [aaaaa](./aaaaa/1207/) | [A0](./aaaaa/1207/W1207-A0_dispatch.md) | 這批工單 |
-| [dernoson](./dernoson/1207/) | [D0](./dernoson/1207/W1207-D0_gate.md) | 守閘 |
+| [toby](./toby/1214/) | [T1](./toby/1214/W1214-T1_depot_and_source_item.md) | 運作中旗標、存貨口、源頭物品代號 |
+| [MBD](./MBD/1214/) | [M1](./MBD/1214/W1214-M1_source_item_and_region_menu.md) | 源頭圖示、區域選單 |
+| [harry](./harry/1214/) | [H1](./harry/1214/W1214-H1_assigned_issues.md) | #110、#109 |
+| [paper](./paper/1214/) | [P1](./paper/1214/W1214-P1_issue_109.md) | #109，不寫程式 |
+| [goodmorning](./goodmorning/1214/) | [G1](./goodmorning/1214/W1214-G1_issue_111.md) | #111 |
+| [azure9572](./azure9572/1214/) | [Z1](./azure9572/1214/W1214-Z1_power_range.md) | 供電範圍加分可續 |
+| [shirone](./shirone/1214/) | [S0](./shirone/1214/W1214-S0_pause.md) | 不派 |
+| [aaaaa](./aaaaa/1214/) | [A0](./aaaaa/1214/W1214-A0_dispatch.md) | 這批工單 |
+| [dernoson](./dernoson/1214/) | [D0](./dernoson/1214/W1214-D0_gate.md) | 守閘 |
 | [casey](./casey/README.md) | — | **已退出，不再派工** |
 
-上週工單在各人的 `1130/`。
+上週工單在各人的 `1207/`。怎麼驗：[ACCEPT_1214](./aaaaa/1214/ACCEPT_1214.md)。主編已同意 [CONFIRM_1214](./aaaaa/1214/CONFIRM_1214.md)（[#112](https://github.com/dernoson/endfield-playground/pull/112)）。
 
 ---
 
@@ -51,7 +51,7 @@
 
 ## 2. 目錄
 
-`1207/`＝本週（12/07–12/13）；`1130/`／`1123/`／…＝封存。
+`1214/`＝本週（12/14–12/27）；`1207/`／`1130/`／`1123/`／…＝封存。
 
 ---
 
@@ -59,5 +59,6 @@
 
 | 檔 | 狀態 |
 |----|------|
-| WEEK_20261207 | **v1.2** |
-| ROADMAP_OUTLINE | **v1.34** |
+| WEEK_20261214 | **v1.1**（主編已同意 #112） |
+| WEEK_20261207 | **v1.3**（已結算。#108 已合） |
+| ROADMAP_OUTLINE | **v1.37**（主編已同意 #112） |
