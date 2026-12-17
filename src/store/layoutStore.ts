@@ -23,11 +23,14 @@ import { defineStore } from 'pinia';
 import type { Position } from '@/types/euclideanSpace';
 import type { Rotation } from '@/types/editor';
 import type {
+    DeviceTransform,
     LayoutIssues,
+    LayoutSelectionRemoval,
     LayoutSnapshot,
     PlacementResult,
     PlacedDevice,
     Pipeline,
+    PipelineExtension,
 } from '@/types/layout';
 import { HistoryRecordType } from '@/types/history';
 import { getMachineById } from '@/data/machines';
@@ -40,6 +43,8 @@ import {
     positionFinite,
 } from '@/utils/layout/placementCheck';
 import { canConnect } from '@/utils/layout/connectRules';
+import { pipelineCellsInOrder, splitPipelineCells } from '@/utils/layout/pipelineSplit';
+import { planPipelineExtension } from '@/utils/layout/pipelineJoin';
 import { useHistoryStore } from '@/store/historyStore';
 
 /**
@@ -341,6 +346,124 @@ export const useLayoutStore = defineStore('layout', () => {
     }
 
     /**
+     * 一次改多台設備的位置與旋轉，整批一個歷史步驟（群組移動、群組旋轉、拖曳中旋轉）。
+     * 先套用全部變更再一起檢查，群組內設備互換位置不會因中間狀態被擋。
+     *
+     * 僅 `invalid` 失敗（未知或重複 uid、同一台出現兩次、非法座標或角度），失敗時整批不寫入；
+     * 重疊仍寫入，E001 由 {@link layoutIssues} 標出（POC，與 moveDevice 一致）。
+     * 全部與現況相同時 no-op、不進歷史。管線保留原座標（與 moveDevice 一致，可能變成斷線）。
+     *
+     * @param changes 各台的新位置與旋轉；省略的欄位維持原值
+     * @example
+     * layout.transformDevices([
+     *     { id: 'a', position: { x: 3, y: 0, z: 0 } },
+     *     { id: 'b', position: { x: 6, y: 0, z: 0 }, rotation: 1 },
+     * ])
+     */
+    function transformDevices(changes: readonly DeviceTransform[]): PlacementResult {
+        const ids = changes.map((change) => change.id);
+        const invalidIds = changes
+            .filter(
+                (change, index) =>
+                    ids.indexOf(change.id) !== index ||
+                    devices.value.filter((d) => d.id === change.id).length !== 1 ||
+                    (change.position !== undefined && !positionFinite(change.position)) ||
+                    (change.rotation !== undefined && ![0, 1, 2, 3].includes(change.rotation)),
+            )
+            .map((change) => change.id);
+        if (invalidIds.length > 0) {
+            return { ok: false, reason: 'invalid', invalidIds };
+        }
+
+        const byId = new Map(changes.map((change) => [change.id, change]));
+        const before = devices.value.map(cloneDevice);
+        const after = before.map((device) => {
+            const change = byId.get(device.id);
+            if (!change) return device;
+            return {
+                ...device,
+                position: change.position ? { ...change.position } : device.position,
+                rotation: change.rotation ?? device.rotation,
+            };
+        });
+        const unchanged = after.every(
+            (device, index) =>
+                device.rotation === before[index].rotation &&
+                device.position.x === before[index].position.x &&
+                device.position.y === before[index].position.y &&
+                device.position.z === before[index].position.z,
+        );
+        if (changes.length === 0 || unchanged) {
+            return { ok: true };
+        }
+        const blocked = blockWriteIfInvalid(assessInvolving(after, pipelines.value, new Set(ids)));
+        if (blocked) {
+            return blocked;
+        }
+
+        const moved = changes.some((change) => change.position !== undefined);
+        const historyStore = useHistoryStore();
+        historyStore.execute({
+            id: crypto.randomUUID(),
+            type: moved ? HistoryRecordType.MachineMovement : HistoryRecordType.MachineRotation,
+            label: `佈局${moved ? '移動' : '旋轉'} ${ids.length} 台設備`,
+            execute() {
+                devices.value = after.map(cloneDevice);
+            },
+            undo() {
+                devices.value = before.map(cloneDevice);
+            },
+        });
+        return { ok: true };
+    }
+
+    /**
+     * 整批刪除設備前的 id 檢查，`removeDevices` 與 `removeLayoutSelection` 共用。
+     *
+     * @param ids 要刪除的設備 uid
+     * @returns 找不到、不唯一或在清單中重複列出的 id（重複列出的每次重複各一筆）；全合法時為空陣列
+     */
+    function findInvalidDeviceIds(ids: readonly string[]): string[] {
+        return ids.filter(
+            (id, index) =>
+                ids.indexOf(id) !== index || devices.value.filter((d) => d.id === id).length !== 1,
+        );
+    }
+
+    /**
+     * 一次刪除多台設備，整批一個歷史步驟；管線保留（可變成斷線）。
+     * 任一 id 找不到、不唯一或重複列出時整批不刪，回 invalid。
+     *
+     * @param ids 設備 uid
+     */
+    function removeDevices(ids: readonly string[]): PlacementResult {
+        const invalidIds = findInvalidDeviceIds(ids);
+        if (invalidIds.length > 0) {
+            return { ok: false, reason: 'invalid', invalidIds };
+        }
+        if (ids.length === 0) {
+            return { ok: true };
+        }
+
+        const removed = new Set(ids);
+        const before = devices.value.map(cloneDevice);
+        const after = before.filter((d) => !removed.has(d.id));
+        const historyStore = useHistoryStore();
+        historyStore.execute({
+            id: crypto.randomUUID(),
+            type: HistoryRecordType.MachineDeletion,
+            label: `佈局刪除 ${ids.length} 台設備`,
+            execute() {
+                devices.value = after.map(cloneDevice);
+            },
+            undo() {
+                devices.value = before.map(cloneDevice);
+            },
+        });
+        return { ok: true };
+    }
+
+    /**
      * 新增管線；waypoints 須 ≥2 點、座標有限且逐段軸對齊；  \
      * 連線語意依 {@link canConnect}（方向／媒質／單埠單線／自連）；  \
      * 僅當「本管線」引入 overlap 時失敗
@@ -408,6 +531,145 @@ export const useLayoutStore = defineStore('layout', () => {
             id: crypto.randomUUID(),
             type: HistoryRecordType.MachineDisconnection,
             label: `佈局刪除管線 ${id}`,
+            execute() {
+                pipelines.value = after.map(clonePipeline);
+            },
+            undo() {
+                pipelines.value = before.map(clonePipeline);
+            },
+        });
+        return { ok: true };
+    }
+
+    /**
+     * 一次刪除選取的設備與管線格，整批一個歷史步驟。
+     * 每條管線扣掉被選的格，剩下的連續段各自成為一條管線：第一段沿用原 id，其餘給新 id
+     * （新 id 在寫入前產生，redo 結果一致）；全部扣光則整條移除。設備刪除後管線保留（可變成斷線）。
+     *
+     * 任一設備 id 找不到、不唯一或重複列出，任一管線 id 找不到或不唯一，
+     * 或指定的格不在該管線上時，整批不刪，回 invalid（`invalidIds` 列出相關設備或管線 id）。
+     * 兩者皆空時 no-op、不進歷史。
+     *
+     * @param selection 要刪的設備 uid 與管線格
+     * @example
+     * layout.removeLayoutSelection({
+     *     deviceIds: ['a'],
+     *     pipelineCells: [{ pipelineId: 'p1', x: 3, y: 0 }],
+     * })
+     */
+    function removeLayoutSelection(selection: LayoutSelectionRemoval): PlacementResult {
+        const { deviceIds, pipelineCells } = selection;
+        const invalidDeviceIds = findInvalidDeviceIds(deviceIds);
+        /** 依管線分組被選的格，同時檢查每格確實在該管線上 */
+        const cellsByPipeline = new Map<string, { x: number; y: number }[]>();
+        const invalidPipelineIds = new Set<string>();
+        for (const cell of pipelineCells) {
+            const matches = pipelines.value.filter((p) => p.id === cell.pipelineId);
+            const onPipeline =
+                matches.length === 1 &&
+                pipelineCellsInOrder(matches[0].waypoints).some(
+                    (point) => point.x === cell.x && point.y === cell.y,
+                );
+            if (!onPipeline) {
+                invalidPipelineIds.add(cell.pipelineId);
+                continue;
+            }
+            const cells = cellsByPipeline.get(cell.pipelineId) ?? [];
+            cells.push({ x: cell.x, y: cell.y });
+            cellsByPipeline.set(cell.pipelineId, cells);
+        }
+        if (invalidDeviceIds.length > 0 || invalidPipelineIds.size > 0) {
+            return {
+                ok: false,
+                reason: 'invalid',
+                invalidIds: [...new Set(invalidDeviceIds), ...invalidPipelineIds],
+            };
+        }
+        if (deviceIds.length === 0 && pipelineCells.length === 0) {
+            return { ok: true };
+        }
+
+        const removedDevices = new Set(deviceIds);
+        const devicesBefore = devices.value.map(cloneDevice);
+        const devicesAfter = devicesBefore.filter((d) => !removedDevices.has(d.id));
+        const pipelinesBefore = pipelines.value.map(clonePipeline);
+        /** 受影響的管線就地換成拆出的各段，維持原本的排列順序 */
+        const pipelinesAfter = pipelinesBefore.flatMap((pipeline) => {
+            const removedCells = cellsByPipeline.get(pipeline.id);
+            if (!removedCells) return [pipeline];
+            return splitPipelineCells(pipeline.waypoints, removedCells).map(
+                (waypoints, index): Pipeline => ({
+                    ...pipeline,
+                    id: index === 0 ? pipeline.id : crypto.randomUUID(),
+                    waypoints,
+                }),
+            );
+        });
+
+        const historyStore = useHistoryStore();
+        historyStore.execute({
+            id: crypto.randomUUID(),
+            type:
+                deviceIds.length === 0
+                    ? HistoryRecordType.MachineDisconnection
+                    : pipelineCells.length === 0
+                      ? HistoryRecordType.MachineDeletion
+                      : HistoryRecordType.Macro,
+            label: `佈局刪除 ${deviceIds.length} 台設備、${pipelineCells.length} 格管線`,
+            execute() {
+                devices.value = devicesAfter.map(cloneDevice);
+                pipelines.value = pipelinesAfter.map(clonePipeline);
+            },
+            undo() {
+                devices.value = devicesBefore.map(cloneDevice);
+                pipelines.value = pipelinesBefore.map(clonePipeline);
+            },
+        });
+        return { ok: true };
+    }
+
+    /**
+     * 從管線的自由端往外延伸一段，可同時接上另一條管線的自由端併成一條；整批一個歷史步驟。
+     * 接合後沿用被延伸管線的 id 與在陣列中的位置，被併入的管線刪除；undo 還原兩條原線。
+     *
+     * 以下情況回 invalid、不寫入：
+     * - 任一 id 找不到或不唯一、`mergeWith` 指向自己、兩條媒質不同
+     * - 指定的端點接著埠（不是自由端）
+     * - `path` 首點不是該端點格、沒有往外多畫任何格、方向相衝（尾接尾、頭接頭）、結果自交
+     * - 接合後的整條違反 {@link canConnect}（另一端接埠的方向／媒質／單埠單線）
+     *
+     * 接合後的整條與其他物件重疊時回 overlap、不寫入（同 {@link addPipeline}）。
+     * 判定全部交給 `planPipelineExtension`（L2 畫線預覽用同一個函式），本 action 只負責寫入與歷史。
+     *
+     * @param extension 被延伸的管線、端點、新畫的路徑與可選的接合對象
+     * @example
+     * layout.extendPipeline({
+     *     id: 'p1',
+     *     at: 'end',
+     *     path: [{ x: 4, y: 0, z: 0 }, { x: 4, y: 3, z: 0 }],
+     *     mergeWith: { id: 'p2', at: 'start' },
+     * })
+     */
+    function extendPipeline(extension: PipelineExtension): PlacementResult {
+        const plan = planPipelineExtension(extension, {
+            devices: devices.value,
+            pipelines: pipelines.value,
+            connections: connections.value,
+        });
+        if (!plan.ok) {
+            return plan.reason === 'overlap'
+                ? { ok: false, reason: 'overlap', conflicts: plan.conflicts }
+                : { ok: false, reason: 'invalid', invalidIds: plan.invalidIds };
+        }
+
+        const before = pipelines.value.map(clonePipeline);
+        const after = plan.pipelines.map(clonePipeline);
+        const { id, mergeWith } = extension;
+        const historyStore = useHistoryStore();
+        historyStore.execute({
+            id: crypto.randomUUID(),
+            type: HistoryRecordType.MachineConnection,
+            label: mergeWith ? `佈局接合管線 ${id}、${mergeWith.id}` : `佈局延伸管線 ${id}`,
             execute() {
                 pipelines.value = after.map(clonePipeline);
             },
@@ -530,6 +792,19 @@ export const useLayoutStore = defineStore('layout', () => {
          */
         rotateDevice,
         /**
+         * 一次改多台設備的位置與旋轉，整批一個歷史步驟（群組移動、群組旋轉、拖曳中旋轉）。
+         * 僅 invalid 失敗且整批不寫入；重疊仍寫入；全部未變時 no-op。管線保留原座標。
+         *
+         * @param changes 各台的新位置與旋轉；省略的欄位維持原值
+         */
+        transformDevices,
+        /**
+         * 一次刪除多台設備，整批一個歷史步驟；管線保留。任一 id 不合法時整批不刪。
+         *
+         * @param ids 設備 uid
+         */
+        removeDevices,
+        /**
          * 新增管線；waypoints 須 ≥2 點、座標有限且逐段軸對齊；  \
          * 僅當「本管線」引入 overlap 時失敗
          *
@@ -542,6 +817,21 @@ export const useLayoutStore = defineStore('layout', () => {
          * @param id 管線 uid
          */
         removePipeline,
+        /**
+         * 一次刪除選取的設備與管線格，整批一個歷史步驟；管線剩下的連續段各自成為一條
+         * （第一段沿用原 id）。任一 id 或格不合法時整批不刪；兩者皆空時 no-op。
+         *
+         * @param selection 要刪的設備 uid 與管線格
+         */
+        removeLayoutSelection,
+        /**
+         * 從管線的自由端往外延伸一段，可同時接上另一條管線的自由端併成一條；整批一個歷史步驟。
+         * 接合後沿用被延伸管線的 id，被併入的管線刪除。端點接埠、方向相衝、自交或違反
+         * {@link canConnect} 時回 invalid；重疊時回 overlap；皆不寫入。
+         *
+         * @param extension 被延伸的管線、端點、新畫的路徑與可選的接合對象
+         */
+        extendPipeline,
         /**
          * 設定源設備的主要產出物與速率（V16／W1011-A0／C5）。
          *

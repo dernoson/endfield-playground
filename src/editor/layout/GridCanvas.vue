@@ -3,11 +3,16 @@ import { computed, type DeepReadonly } from 'vue';
 import type { ScreenPoint } from './useGridViewport';
 import { getMachineById } from '@/data/machines';
 import type { Position } from '@/types/euclideanSpace';
+import type { Rotation } from '@/types/editor';
 import type { PlacedDevice, Pipeline, PortRef } from '@/types/layout';
 import type { PortMedia } from '@/types/machine';
 import { deviceSizeFromMachine } from '@/utils/layout/toFootprint';
+import { resolveDisplayGrid } from '@/utils/portUtils';
 import WarningIcon from '@/components/WarningIcon/Index.vue';
 import DeviceShape from './shapes/DeviceShape.vue';
+import PipelineShape from './shapes/PipelineShape.vue';
+import type { Direction, PipelineEndDirections } from '@/utils/layout/pipelineTiles';
+import { pipelineCellsInOrder } from '@/utils/layout/pipelineSplit';
 
 /** GridCanvas 的唯讀輸入資料 */
 interface Props {
@@ -15,6 +20,8 @@ interface Props {
     devices: readonly DeepReadonly<PlacedDevice>[];
     /** 要顯示的管線 */
     pipelines: readonly DeepReadonly<Pipeline>[];
+    /** 是否畫格線（頂欄格線開關）；預設顯示，只影響格線，不影響基地邊界與其他圖層 */
+    readonly showGrid?: boolean;
     /** L2 依既有衍生連線提供的斷線端點；展示層不自行判定連線是否合法。 */
     readonly disconnectedPipelineEnds?: readonly DisconnectedPipelineEnd[];
     /** L2 已映射的視覺埠點；展示層不讀取機型埠定義或呼叫埠幾何。 */
@@ -25,25 +32,40 @@ interface Props {
     readonly highlightedPort?: Readonly<PortRef> | null;
     /** 容器提供的錯誤訊息；本元件只顯示，不決定規則或觸發提交。 */
     readonly connectionFeedback?: string | null;
-    /** 本地 draft 的連續格座標與合法狀態；只畫預覽，不將它當作正式管線。 */
+    /** 容器提供的模式操作提示（如畫線模式）；中性樣式，與錯誤訊息分開顯示 */
+    readonly modeHint?: string | null;
+    /** 拉線或畫線中的本地預覽與合法狀態；只畫預覽，不將它當作正式管線。 */
     readonly connectionPreview?: {
-        /** 尚未提交的線，座標直接表示視覺位置，不額外加半格。 */
-        readonly points: readonly Readonly<{
-            /** 世界連續格 X 座標，尚未乘上 cellSize。 */
-            x: number;
-            /** 世界連續格 Y 座標，尚未乘上 cellSize。 */
-            y: number;
-        }>[];
-        /** 非法目標時改以紅色顯示，避免彈窗中斷手勢。 */
+        /** 不合法時每格鋪紅色，避免彈窗中斷手勢。 */
         readonly invalid: boolean;
+        /**
+         * 以對應媒質的半透明圖塊顯示的格路徑；只含本次新畫的格（延伸或接合時不含與既有管線共用的端點格）。
+         * 扣掉共用格後沒有格時為 null，不畫。
+         */
+        readonly pipeline: {
+            /** 媒質，決定傳送帶或管道素材 */
+            readonly media: PortMedia;
+            /** 軸對齊的格路徑，順序即物料流向 */
+            readonly waypoints: readonly Readonly<Position>[];
+            /** 起點接埠時出埠的行進方向，讓第一格畫成彎道 */
+            readonly startDirection?: Direction;
+            /** 終點接埠時進埠的行進方向，讓最後一格畫成彎道 */
+            readonly endDirection?: Direction;
+        } | null;
     } | null;
-    /** 容器持有的拿起位置；只影響顯示，不改寫已放設備 */
-    deviceDragPreview?: {
-        /** 被拿起設備的實例識別；查無 ID 時不影響其他設備 */
-        readonly deviceId: string;
-        /** 尚未提交的格位置 */
-        readonly position: Readonly<Position>;
-    } | null;
+    /** 容器持有的拿起狀態（可多台，群組拖曳）；只影響顯示，不改寫已放設備 */
+    deviceDragPreview?: readonly DeviceDragPreview[] | null;
+    /** 目前被選取的設備（單選或框選群組），以藍色外框標示 */
+    readonly selectedDeviceIds?: ReadonlySet<string>;
+    /** 右鍵框選中的範圍（格，含邊界格）；只畫框，不判定選到哪些設備 */
+    readonly selectionBox?: SelectionBox | null;
+    /** 被選取的管線格（平面座標，已去重）；每格畫藍色半透明方塊，不改管線本身外觀 */
+    readonly selectedPipelineCells?: readonly Readonly<{
+        /** 格 X */
+        x: number;
+        /** 格 Y */
+        y: number;
+    }>[];
     /** 每一格的像素尺寸 */
     cellSize?: number;
     /** 容器可用寬度，單位為像素 */
@@ -62,6 +84,43 @@ interface Props {
     outsideDeviceIds?: readonly string[];
     /** 有驗證警示的設備識別，供設備格子切換顏色。 */
     readonly alertedDeviceIds?: ReadonlySet<string>;
+    /** 管線 id → 兩端接到的埠方向；未列出或未接埠的端點沿路徑方向畫直線 */
+    readonly pipelineEnds?: ReadonlyMap<string, PipelineEndDirections>;
+    /** 容器判定為缺電的設備識別；本元件只轉給 DeviceShape 顯示，不自行計算電力。 */
+    readonly unpoweredDeviceIds?: ReadonlySet<string>;
+    /** 拿取中的佔格預覽；只畫在游標所在格，不是已放置的設備。 */
+    readonly placementPreview?: {
+        /** 正在拿取的機型 */
+        readonly machineType: string;
+        /** 預覽左上角格，與點擊落子使用同一格 */
+        readonly position: Readonly<Position>;
+        /** 拿取中按旋轉鍵累積的旋轉（0–3）；佔格框用旋轉後寬高 */
+        readonly rotation: Rotation;
+        /** 容器以 L1 預檢判定能否放下；false 時改以紅色標示 */
+        readonly valid: boolean;
+    } | null;
+}
+
+/** 一台被拿起設備的預覽 */
+interface DeviceDragPreview {
+    /** 被拿起設備的實例識別；查無 ID 時不影響其他設備 */
+    readonly deviceId: string;
+    /** 尚未提交的格位置 */
+    readonly position: Readonly<Position>;
+    /** 尚未提交的旋轉步數（拖曳中按旋轉鍵會改變） */
+    readonly rotation: Rotation;
+}
+
+/** 框選範圍（格） */
+interface SelectionBox {
+    /** 左上角格 X */
+    readonly x: number;
+    /** 左上角格 Y */
+    readonly y: number;
+    /** 寬（格） */
+    readonly width: number;
+    /** 高（格） */
+    readonly height: number;
 }
 
 /** 單一設備交給 DeviceShape 的外形尺寸（格） */
@@ -70,6 +129,14 @@ interface RenderedDeviceSize {
     width: number;
     /** 高度（格） */
     height: number;
+}
+
+/** 已放置設備的外形：原始尺寸交給 DeviceShape，旋轉後尺寸給遮罩 */
+interface RenderedDeviceFootprint extends RenderedDeviceSize {
+    /** 旋轉後寬度（格），即實際佔格 */
+    displayWidth: number;
+    /** 旋轉後高度（格），即實際佔格 */
+    displayHeight: number;
 }
 
 /** 用於埠繪製的 plain 資料，沿用共用埠身分並明列世界連續格座標。 */
@@ -104,6 +171,7 @@ const WARNING_ICON_GAP_PX = 6;
 /** 外部傳入的唯讀佈局資料與畫布尺寸 */
 const props = withDefaults(defineProps<Props>(), {
     cellSize: 28,
+    showGrid: true,
     viewportWidth: 640,
     viewportHeight: 400,
     offset: () => ({ x: 0, y: 0 }),
@@ -111,9 +179,12 @@ const props = withDefaults(defineProps<Props>(), {
     baseSize: null,
     outsideDeviceIds: () => [],
     deviceDragPreview: null,
+    placementPreview: null,
     highlightedPort: null,
     connectionPreview: null,
     connectionFeedback: null,
+    modeHint: null,
+    selectedPipelineCells: () => [],
     ports: () => [],
     portRadius: 4,
     disconnectedPipelineEnds: () => [],
@@ -158,13 +229,18 @@ const worldTransform = computed(
 );
 /** 以設備識別查詢出界狀態，不改寫任何設備資料 */
 const outsideDevices = computed(() => new Set(props.baseSize ? props.outsideDeviceIds : []));
-/** 拿起時替換同一台的顯示位置，原位不保留另一份實體或標籤 */
+/** 拿起中的設備 id → 預覽；查表用 */
+const dragPreviewById = computed(
+    () => new Map((props.deviceDragPreview ?? []).map((entry) => [entry.deviceId, entry])),
+);
+/** 拿起時替換同一台的顯示位置與旋轉，原位不保留另一份實體或標籤 */
 const renderedDevices = computed(() =>
-    props.devices.map((device) =>
-        device.id === props.deviceDragPreview?.deviceId
-            ? { ...device, position: props.deviceDragPreview.position }
-            : device,
-    ),
+    props.devices.map((device) => {
+        const preview = dragPreviewById.value.get(device.id);
+        return preview
+            ? { ...device, position: preview.position, rotation: preview.rotation }
+            : device;
+    }),
 );
 
 /**
@@ -219,43 +295,74 @@ function handleCanvasClick(event: MouseEvent): void {
 
 /**
  * 每台設備交給 DeviceShape 的寬高（格）；查不到機器定義的設備不畫外形，與舊版逐格方塊一致。
- * 尚未處理旋轉：DeviceShape 沒有 rotation prop，這裡沿用機器原始寬高。
+ * `width`／`height` 是機器原始格數（週總表 W1130 契約），DeviceShape 依 `rotation` 自行對調；
+ * 遮罩要蓋住實際佔格，因此另存旋轉後的 `displayWidth`／`displayHeight`。
  */
 const deviceSizes = computed(() => {
-    const result = new Map<string, RenderedDeviceSize>();
+    const result = new Map<string, RenderedDeviceFootprint>();
 
     for (const device of renderedDevices.value) {
         const machine = getMachineById(device.machineType);
         if (!machine) continue;
 
         const size = deviceSizeFromMachine(machine);
-        result.set(device.id, { width: size.x, height: size.y });
+        const display = resolveDisplayGrid(size.x, size.y, device.rotation);
+        result.set(device.id, {
+            width: size.x,
+            height: size.y,
+            displayWidth: display.widthCells,
+            displayHeight: display.heightCells,
+        });
     }
 
     return result;
 });
 
+/** 拿取預覽的外形尺寸（格）：原始寬高交給 DeviceShape，旋轉後寬高給遮罩；機型查不到時不畫預覽 */
+const placementSize = computed<RenderedDeviceFootprint | null>(() => {
+    const preview = props.placementPreview;
+    const machine = preview ? getMachineById(preview.machineType) : undefined;
+    if (!preview || !machine) return null;
+    const size = deviceSizeFromMachine(machine);
+    const display = resolveDisplayGrid(size.x, size.y, preview.rotation);
+    return {
+        width: size.x,
+        height: size.y,
+        displayWidth: display.widthCells,
+        displayHeight: display.heightCells,
+    };
+});
+
 /**
- * 將管線的格點座標轉為通過格子中心的 SVG 折線路徑。
- *
- * @param waypoints 管線依序經過的絕對格點
- * @returns SVG path 的 d attribute；沒有 waypoint 時回傳空字串
- * @example
- * pipelinePath([{ x: 4, y: 3, z: 0 }, { x: 8, y: 3, z: 0 }]);
+ * 交給 PipelineShape 的管線資料；waypoints 複製成可變陣列以符合其 props 型別，
+ * 只在管線本身變動時重建，不在每次重繪時產生新陣列。
  */
-function pipelinePath(waypoints: DeepReadonly<Pipeline['waypoints']>): string {
-    return waypoints
-        .map((waypoint, index) => {
-            const centerX = (waypoint.x + 0.5) * props.cellSize;
-            const centerY = (waypoint.y + 0.5) * props.cellSize;
-            return `${index === 0 ? 'M' : 'L'}${centerX} ${centerY}`;
-        })
-        .join(' ');
-}
+/** 拖曳預覽圖塊的不透明度；設計稿沒有規定（FIGMA_MAPPING 無對應），依使用者 2026-12-07 指示用 50% */
+const PIPELINE_PREVIEW_OPACITY = 0.5;
+
+/**
+ * 拖曳中的管線預覽：waypoints 複製成可變陣列交給 PipelineShape，並展開逐格供不合法時鋪紅色遮罩。
+ * 沒有可畫的格時為 null。
+ */
+const previewPipeline = computed(() => {
+    const pipeline = props.connectionPreview?.pipeline;
+    if (!pipeline) return null;
+    const waypoints = pipeline.waypoints.map((point) => ({ ...point }));
+    return { ...pipeline, waypoints, cells: pipelineCellsInOrder(waypoints) };
+});
+
+const renderedPipelines = computed(() =>
+    props.pipelines.map((pipeline) => ({
+        id: pipeline.id,
+        kind: pipeline.media,
+        waypoints: pipeline.waypoints.map((waypoint) => ({ ...waypoint })),
+    })),
+);
 </script>
 
 <template>
-    <div class="relative h-full w-full overflow-hidden rounded-lg bg-white dark:bg-zinc-900">
+    <!-- 畫布底色 #3C3C3C、格線 #595757、基地白色虛線 7／7：設計稿 Canvas 2063:23、grid 2783:856、DashLine 2176:53；不分淺深色 -->
+    <div class="relative h-full w-full overflow-hidden bg-[#3c3c3c]">
         <svg
             width="100%"
             height="100%"
@@ -269,8 +376,8 @@ function pipelinePath(waypoints: DeepReadonly<Pipeline['waypoints']>): string {
             <title>格點佈局；拖曳埠可連線，拖曳設備可移位，拖曳空白或按住滑鼠中鍵可平移</title>
 
             <g :transform="worldTransform">
-                <!-- 格線 -->
-                <g class="stroke-zinc-200 dark:stroke-zinc-700" stroke-width="1">
+                <!-- 格線：頂欄格線開關關閉時整組不畫 -->
+                <g v-if="props.showGrid" class="stroke-[#595757]" stroke-width="1">
                     <line
                         v-for="column in columns"
                         :key="`vertical-grid-${column}`"
@@ -294,14 +401,12 @@ function pipelinePath(waypoints: DeepReadonly<Pipeline['waypoints']>): string {
                     v-for="device in renderedDevices"
                     :key="device.id"
                     :data-device-id="device.id"
-                    :data-device-dragging="
-                        device.id === props.deviceDragPreview?.deviceId || undefined
-                    "
+                    :data-device-dragging="dragPreviewById.has(device.id) || undefined"
                     :class="{ 'out-of-base': outsideDevices.has(device.id) }"
                 >
                     <title>
                         {{ device.label ?? device.machineType
-                        }}{{ device.id === props.deviceDragPreview?.deviceId ? '：拖曳中' : ''
+                        }}{{ dragPreviewById.has(device.id) ? '：拖曳中' : ''
                         }}{{ outsideDevices.has(device.id) ? '：Error，設備超出基地範圍' : '' }}
                     </title>
                     <!-- 設備外形：DeviceShape 以 (0,0) 為左上角繪製，位置沿用 position × cellSize -->
@@ -309,30 +414,33 @@ function pipelinePath(waypoints: DeepReadonly<Pipeline['waypoints']>): string {
                         v-if="deviceSizes.get(device.id)"
                         :transform="`translate(${device.position.x * props.cellSize}, ${device.position.y * props.cellSize})`"
                     >
+                        <!-- 有驗證警示時在設備外形底下鋪半透明紅色（沿用 #84 的設備標紅）；畫在下層讓頭像不被染色，對齊設計稿 2570:433 -->
+                        <rect
+                            v-if="props.alertedDeviceIds?.has(device.id)"
+                            data-testid="device-alert-mask"
+                            :width="deviceSizes.get(device.id)!.displayWidth * props.cellSize"
+                            :height="deviceSizes.get(device.id)!.displayHeight * props.cellSize"
+                            class="pointer-events-none fill-red-500"
+                            fill-opacity="0.35"
+                        />
                         <DeviceShape
                             :machine-type="device.machineType"
                             :width="deviceSizes.get(device.id)!.width"
                             :height="deviceSizes.get(device.id)!.height"
+                            :rotation="device.rotation"
                             :grid-size="props.cellSize"
-                            :dragging="device.id === props.deviceDragPreview?.deviceId"
+                            :dragging="dragPreviewById.has(device.id)"
+                            :selected="props.selectedDeviceIds?.has(device.id) ?? false"
+                            :unpowered="props.unpoweredDeviceIds?.has(device.id) ?? false"
                         />
                         <!-- 拖曳中疊一層半透明藍色遮罩，標示被拿起的設備 -->
                         <rect
-                            v-if="device.id === props.deviceDragPreview?.deviceId"
+                            v-if="dragPreviewById.has(device.id)"
                             data-testid="device-drag-mask"
-                            :width="deviceSizes.get(device.id)!.width * props.cellSize"
-                            :height="deviceSizes.get(device.id)!.height * props.cellSize"
+                            :width="deviceSizes.get(device.id)!.displayWidth * props.cellSize"
+                            :height="deviceSizes.get(device.id)!.displayHeight * props.cellSize"
                             class="pointer-events-none fill-sky-400"
                             fill-opacity="0.25"
-                        />
-                        <!-- 有驗證警示時疊一層半透明紅色遮罩，沿用 #84 的設備標紅 -->
-                        <rect
-                            v-if="props.alertedDeviceIds?.has(device.id)"
-                            data-testid="device-alert-mask"
-                            :width="deviceSizes.get(device.id)!.width * props.cellSize"
-                            :height="deviceSizes.get(device.id)!.height * props.cellSize"
-                            class="pointer-events-none fill-red-500"
-                            fill-opacity="0.35"
                         />
                     </g>
                     <text
@@ -345,49 +453,97 @@ function pipelinePath(waypoints: DeepReadonly<Pipeline['waypoints']>): string {
                     </text>
                 </g>
 
-                <!-- 管線 -->
-                <g v-for="pipeline in props.pipelines" :key="pipeline.id">
-                    <path
-                        :d="pipelinePath(pipeline.waypoints)"
-                        fill="none"
-                        class="stroke-emerald-600 dark:stroke-emerald-400"
-                        stroke-width="3"
-                        stroke-linecap="round"
-                        stroke-linejoin="round"
+                <!-- 管線：逐格素材由 PipelineShape 繪製，每塊對齊格子左上角 -->
+                <PipelineShape
+                    v-for="pipeline in renderedPipelines"
+                    :key="pipeline.id"
+                    :data-pipeline-id="pipeline.id"
+                    :waypoints="pipeline.waypoints"
+                    :kind="pipeline.kind"
+                    :cell-size="props.cellSize"
+                    :start-direction="props.pipelineEnds?.get(pipeline.id)?.start"
+                    :end-direction="props.pipelineEnds?.get(pipeline.id)?.end"
+                />
+                <!-- 選取的管線格：沿用框選色 #1CAEFD／#1BADFC，疊在管線上；不攔截事件 -->
+                <rect
+                    v-for="cell in props.selectedPipelineCells"
+                    :key="`${cell.x},${cell.y}`"
+                    data-selected-pipeline-cell
+                    :x="cell.x * props.cellSize"
+                    :y="cell.y * props.cellSize"
+                    :width="props.cellSize"
+                    :height="props.cellSize"
+                    class="pointer-events-none fill-[#1caefd] stroke-[#1badfc]"
+                    fill-opacity="0.35"
+                    stroke-width="1"
+                    vector-effect="non-scaling-stroke"
+                />
+                <!-- 拿取預覽：沿用拖曳的半透明外形與遮罩，可放為藍色、不可放為紅色；不攔截點擊 -->
+                <g
+                    v-if="props.placementPreview && placementSize"
+                    data-placement-preview
+                    :data-valid="props.placementPreview.valid"
+                    class="pointer-events-none"
+                    :transform="`translate(${props.placementPreview.position.x * props.cellSize}, ${props.placementPreview.position.y * props.cellSize})`"
+                >
+                    <DeviceShape
+                        :machine-type="props.placementPreview.machineType"
+                        :width="placementSize.width"
+                        :height="placementSize.height"
+                        :rotation="props.placementPreview.rotation"
+                        :grid-size="props.cellSize"
+                        :dragging="true"
                     />
-                    <circle
-                        v-for="(waypoint, waypointIndex) in pipeline.waypoints"
-                        :key="`${pipeline.id}-waypoint-${waypointIndex}`"
-                        :cx="(waypoint.x + 0.5) * props.cellSize"
-                        :cy="(waypoint.y + 0.5) * props.cellSize"
-                        r="3.5"
-                        class="fill-emerald-600 dark:fill-emerald-400"
+                    <rect
+                        :width="placementSize.displayWidth * props.cellSize"
+                        :height="placementSize.displayHeight * props.cellSize"
+                        :class="props.placementPreview.valid ? 'fill-sky-400' : 'fill-red-500'"
+                        :fill-opacity="props.placementPreview.valid ? 0.25 : 0.35"
                     />
                 </g>
-                <!-- draft 使用獨立圖層與連續座標，不混入正式 pipelines。 -->
-                <polyline
-                    v-if="props.connectionPreview"
+                <!-- 右鍵框選範圍：設計稿 2570:421 選取色 #1CAEFD 10% 底、#1BADFC 邊線；不攔截事件 -->
+                <rect
+                    v-if="props.selectionBox"
+                    data-selection-box
+                    :x="props.selectionBox.x * props.cellSize"
+                    :y="props.selectionBox.y * props.cellSize"
+                    :width="props.selectionBox.width * props.cellSize"
+                    :height="props.selectionBox.height * props.cellSize"
+                    class="pointer-events-none fill-[#1caefd] stroke-[#1badfc]"
+                    fill-opacity="0.1"
+                    stroke-width="1"
+                    vector-effect="non-scaling-stroke"
+                />
+                <!-- draft 使用獨立圖層，不混入正式 pipelines：有整數格路徑時畫半透明圖塊，不合法時每格鋪紅色（同拿取預覽的不可放色） -->
+                <g
+                    v-if="props.connectionPreview && previewPipeline"
                     data-connection-preview
                     :data-invalid="props.connectionPreview.invalid"
-                    :points="
-                        props.connectionPreview.points
-                            .map(
-                                (point) =>
-                                    `${point.x * props.cellSize},${point.y * props.cellSize}`,
-                            )
-                            .join(' ')
-                    "
-                    fill="none"
-                    :class="
-                        props.connectionPreview.invalid ? 'stroke-red-500' : 'stroke-yellow-500'
-                    "
-                    stroke-width="3"
-                    stroke-dasharray="6 4"
-                    stroke-linecap="round"
-                    stroke-linejoin="round"
-                    vector-effect="non-scaling-stroke"
                     class="pointer-events-none"
-                />
+                >
+                    <g :opacity="PIPELINE_PREVIEW_OPACITY">
+                        <PipelineShape
+                            :waypoints="previewPipeline.waypoints"
+                            :kind="previewPipeline.media"
+                            :cell-size="props.cellSize"
+                            :start-direction="previewPipeline.startDirection"
+                            :end-direction="previewPipeline.endDirection"
+                        />
+                    </g>
+                    <template v-if="props.connectionPreview.invalid">
+                        <rect
+                            v-for="cell in previewPipeline.cells"
+                            :key="`${cell.x},${cell.y}`"
+                            :x="cell.x * props.cellSize"
+                            :y="cell.y * props.cellSize"
+                            :width="props.cellSize"
+                            :height="props.cellSize"
+                            class="fill-red-500"
+                            fill-opacity="0.35"
+                        />
+                    </template>
+                </g>
+
                 <!-- 埠畫在設備及管線之上；命中由容器統一處理，不讓圓點攔截事件。 -->
                 <g class="pointer-events-none" data-ports>
                     <circle
@@ -457,9 +613,9 @@ function pipelinePath(waypoints: DeepReadonly<Pipeline['waypoints']>): string {
                     :width="props.baseSize.w * props.cellSize"
                     :height="props.baseSize.h * props.cellSize"
                     fill="none"
-                    class="pointer-events-none stroke-amber-600 dark:stroke-amber-400"
-                    stroke-width="2"
-                    stroke-dasharray="8 4"
+                    class="pointer-events-none stroke-white"
+                    stroke-width="1"
+                    stroke-dasharray="7 7"
                     vector-effect="non-scaling-stroke"
                 />
             </g>
@@ -471,6 +627,14 @@ function pipelinePath(waypoints: DeepReadonly<Pipeline['waypoints']>): string {
             class="pointer-events-none absolute top-3 left-3 rounded bg-red-950/90 px-3 py-2 text-sm text-red-100"
         >
             {{ props.connectionFeedback }}
+        </p>
+        <!-- 模式提示：畫布頂部置中、頂欄下方，中性樣式以免看成錯誤。 -->
+        <p
+            v-if="props.modeHint"
+            data-mode-hint
+            class="pointer-events-none absolute top-24 left-1/2 -translate-x-1/2 rounded bg-neutral-900/90 px-3 py-2 text-sm whitespace-nowrap text-neutral-100"
+        >
+            {{ props.modeHint }}
         </p>
     </div>
 </template>

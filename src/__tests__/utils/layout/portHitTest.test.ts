@@ -103,6 +103,51 @@ describe('hitTestPortAt', () => {
         expect(hitTestPortAt({ x: 100, y: 100 }, [device])).toBeNull();
     });
 
+    describe("hitShape: 'square'", () => {
+        const square = { hitShape: 'square', hitRadiusCells: 0.5 } as const;
+
+        it('以埠為中心的一整格：圓形熱區外的格角仍命中', () => {
+            const device = makeSplitter('s', 10, 10, 0);
+            const visual = visualPortPoint(device, 'input', 0);
+            /** 角落距圓心 √0.5 > 0.5：圓形不命中、方形命中 */
+            const corner = { x: visual.x - 0.45, y: visual.y - 0.45 };
+            expect(hitTestPortAt(corner, [device])).toBeNull();
+            expect(hitTestPortAt(corner, [device], undefined, square)).toMatchObject({
+                portType: 'input',
+                portIndex: 0,
+            });
+        });
+
+        it('超出半格（任一軸）→ null', () => {
+            const device = makeSplitter('s', 10, 10, 0);
+            const visual = visualPortPoint(device, 'input', 0);
+            expect(
+                hitTestPortAt({ x: visual.x - 0.51, y: visual.y }, [device], undefined, square),
+            ).toBeNull();
+            /** 往設備外偏 0.3，避免落進 1×1 分流器下方輸出埠的方形熱區 */
+            expect(
+                hitTestPortAt(
+                    { x: visual.x - 0.3, y: visual.y + 0.51 },
+                    [device],
+                    undefined,
+                    square,
+                ),
+            ).toBeNull();
+        });
+
+        it('1×1 設備中心同時落在多個埠的方形內 → 取歐氏距離最近者，等距依掃描序', () => {
+            const device = makeSplitter('s', 10, 10, 0);
+            /** 靠左邊心：左埠最近 */
+            expect(hitTestPortAt({ x: 10.1, y: 10.5 }, [device], undefined, square)).toMatchObject({
+                portType: 'input',
+                portIndex: 0,
+                side: 'left',
+            });
+            /** 正中心距四邊心等距：不因方形熱區而回 null */
+            expect(hitTestPortAt({ x: 10.5, y: 10.5 }, [device], undefined, square)).not.toBeNull();
+        });
+    });
+
     it.each([
         { rotation: 0 as const, expectSide: 'left' as const },
         { rotation: 1 as const, expectSide: 'top' as const },

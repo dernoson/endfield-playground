@@ -8,8 +8,8 @@
 | 建議主責／備援 | 幾何套用＝**toby（W1018 加分）**；視覺元件＝shirone `PipelineShape`（**#68 已合**）／DeviceShape＝MBD（W1018） |
 | 性質 | 畫面（L3）＋L2 掛載 |
 | 依賴 | [C1](./C1_port_hit_and_draft.md)、[C2](./C2_add_connection_contract.md) |
-| 狀態 | `[~]` 幾何 #56、PipelineShape #68 已合；**`connectionWaypoints` 隨 #78 合入（10/31）**。**2026-12-01：** 正式畫布仍畫 path，改掛見 W1130-H1。§9 DoD 未逐條核對 |
-| 最後更新 | **2026-12-01** |
+| 狀態 | `[~]` 幾何 #56、PipelineShape #68 已合；**`connectionWaypoints` 隨 #78 合入（10/31）**。**2026-12-08：** 正式 `GridCanvas` 已掛 `PipelineShape`（#103）。**2026-12-17：** 自訂轉折、E／Q 畫線與半透明預覽已隨 [#108](https://github.com/dernoson/endfield-playground/pull/108) 進 master。§9 DoD 未逐條核對。**同日派工：** 流動物只畫在源頭接點，見 [WEEK_20261214](../../work_dispatch/WEEK_20261214.md)。整條管子重複圖示不算過 |
+| 最後更新 | **2026-12-17** |
 
 ---
 

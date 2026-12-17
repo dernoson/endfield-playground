@@ -2,10 +2,10 @@
 
 | meta | value |
 |------|-------|
-| version | **v3.27（2026-12-01；W1130 發出，驗收標竿延到 12/27）** |
-| 本週區間 | **2026-11-30 → 2026-12-06**（[WEEK_20261130](./WEEK_20261130.md) **v1.0**） |
-| 上週區間 | 2026-11-23 → 2026-11-29（[WEEK_20261123](./WEEK_20261123.md) **v1.1**；已結算） |
-| 上游 | [ROADMAP_OUTLINE](../roadmap/ROADMAP_OUTLINE.md) **v1.31** |
+| version | **v3.33（2026-12-17；主編已同意 W1214）** |
+| 本週區間 | **2026-12-14 → 2026-12-27**（[WEEK_20261214](./WEEK_20261214.md) **v1.1**；主編已同意） |
+| 上週區間 | 2026-12-07 → 2026-12-13（[WEEK_20261207](./WEEK_20261207.md) **v1.3**；已結算） |
+| 上游 | [ROADMAP_OUTLINE](../roadmap/ROADMAP_OUTLINE.md) **v1.37** |
 
 ---
 
@@ -13,46 +13,45 @@
 
 | 你想知道 | 打開 |
 |----------|------|
-| **我這週要交什麼** | 下表 **1130** |
-| 這週全隊／驗收 | [WEEK_20261130.md](./WEEK_20261130.md) |
-| **檔案鎖** | [WEEK_20261130.md](./WEEK_20261130.md) §2.2 |
+| **我這週要交什麼** | 下表 **1214** |
+| 這週全隊／驗收 | [WEEK_20261214.md](./WEEK_20261214.md)、[ACCEPT_1214](./aaaaa/1214/ACCEPT_1214.md) |
+| **檔案鎖** | [WEEK_20261214.md](./WEEK_20261214.md) §2.2 |
 | L1 API／詞彙 | [`/dev/l1-contract-lab`](../aaaaa/dev/USAGE_l1_contract_lab.md)、[LAB 指南](./aaaaa/1018/LAB_l1_contract_guide.md) |
 
-### 本週（11/30–12/06｜驗收延長後的第一週）
+### 本週（12/14–12/27｜四個畫面缺口）
 
 | code | 工單 | 一句話 |
 |------|------|--------|
-| [aaaaa](./aaaaa/1130/) | [A0](./aaaaa/1130/W1130-A0_item_summary_and_recipe.md) | 源生產為無限；存貨口不算消耗；送出目前配方名稱 |
-| [toby](./toby/1130/) | [T1](./toby/1130/W1130-T1_stats_alerts_and_recipe.md) | 註冊 W001、傳配方名稱、總覽外框對齊頂欄 |
-| [harry](./harry/1130/) | [H1](./harry/1130/W1130-H1_canvas_zoom_delete_pipeline.md) | 滾輪、刪設備、管線改掛 PipelineShape、拿取後解除 |
-| [paper](./paper/1130/) | [P1](./paper/1130/W1130-P1_object_panel_style.md) | 一般物件資訊與取貨口兩張稿 |
-| [shirone](./shirone/1130/) | [S1](./shirone/1130/W1130-S1_object_panel_style.md) | 兩種物件資訊做成 PR |
-| [MBD](./MBD/1130/) | [M1](./MBD/1130/W1130-M1_device_icon_and_rotation.md) | 設備讀 webp，並依 rotation 轉動 |
-| [goodmorning](./goodmorning/1130/) | [G1](./goodmorning/1130/W1130-G1_logistics_icons.md) | 物流卡片補圖 |
-| [dernoson](./dernoson/1130/) | [D0](./dernoson/1130/W1130-D0_gate.md) | 守閘 |
-| [azure9572](./azure9572/1130/) | [Z0](./azure9572/1130/W1130-Z0_pause.md) | 本週不派新功能 |
+| [toby](./toby/1214/) | [T1](./toby/1214/W1214-T1_depot_and_source_item.md) | 運作中旗標、存貨口、源頭物品代號 |
+| [MBD](./MBD/1214/) | [M1](./MBD/1214/W1214-M1_source_item_and_region_menu.md) | 源頭圖示、區域選單 |
+| [harry](./harry/1214/) | [H1](./harry/1214/W1214-H1_assigned_issues.md) | #110、#109 |
+| [paper](./paper/1214/) | [P1](./paper/1214/W1214-P1_issue_109.md) | #109，不寫程式 |
+| [goodmorning](./goodmorning/1214/) | [G1](./goodmorning/1214/W1214-G1_issue_111.md) | #111 |
+| [azure9572](./azure9572/1214/) | [Z1](./azure9572/1214/W1214-Z1_power_range.md) | 供電範圍加分可續 |
+| [shirone](./shirone/1214/) | [S0](./shirone/1214/W1214-S0_pause.md) | 不派 |
+| [aaaaa](./aaaaa/1214/) | [A0](./aaaaa/1214/W1214-A0_dispatch.md) | 這批工單 |
+| [dernoson](./dernoson/1214/) | [D0](./dernoson/1214/W1214-D0_gate.md) | 守閘 |
 | [casey](./casey/README.md) | — | **已退出，不再派工** |
 
-上週工單在各人的 `1123/`。
+上週工單在各人的 `1207/`。怎麼驗：[ACCEPT_1214](./aaaaa/1214/ACCEPT_1214.md)。主編已同意 [CONFIRM_1214](./aaaaa/1214/CONFIRM_1214.md)（[#112](https://github.com/dernoson/endfield-playground/pull/112)）。
 
 ---
 
 ## 1. 定案摘要（全員）
 
-1. **驗收標竿＝2026-12-27。** 11/29 的程式條件已在 master，現場勾選未回寫，M4 不標全過
-2. **aaaaa** 只改產耗語意與配方名稱。右側怎麼畫由 toby 接
-3. **toby** 註冊已有的 W001，把配方名稱傳進卡片，並對齊總覽外框
-4. **harry** 接畫布：縮放、刪設備、管線樣式、拿取後解除。管線選取排 12/13
-5. **paper ↔ shirone** 做物件資訊與取貨口。稿未到，shirone 仍開工
-6. **MBD** 改 `DeviceShape` 的圖與旋轉。**goodmorning** 只補物流 webp
-7. **azure** 本週不派。**dernoson** 守閘
-8. **avery、casey** 不派工
+1. **驗收標竿＝2026-12-27。** 現場勾選未回寫，M4 不標全過
+2. **harry** 認領已完成的畫線、選取、旋轉、埠熱區。本週整理接口，並做頂欄
+3. **toby** 本週不重做管線。新的獨立工作後續再派
+4. **shirone** 整理一套 `MachineCard`，並能關閉選取。**paper** 交頂欄與關閉的稿
+5. **MBD** 本週不改連接預覽。**azure** 加分：供電範圍純函式，不進 POC
+6. **goodmorning** 本週不派。**dernoson** 守閘。**aaaaa** 交工單，供電函式不接，先看底層 POC
+7. **avery、casey** 不派工
 
 ---
 
 ## 2. 目錄
 
-`1130/`＝本週（11/30–12/06）；`1123/`／`1109/`／…＝封存。
+`1214/`＝本週（12/14–12/27）；`1207/`／`1130/`／`1123/`／…＝封存。
 
 ---
 
@@ -60,5 +59,6 @@
 
 | 檔 | 狀態 |
 |----|------|
-| WEEK_20261130 | **v1.0** |
-| ROADMAP_OUTLINE | **v1.31** |
+| WEEK_20261214 | **v1.1**（主編已同意 #112） |
+| WEEK_20261207 | **v1.3**（已結算。#108 已合） |
+| ROADMAP_OUTLINE | **v1.37**（主編已同意 #112） |

@@ -51,6 +51,22 @@ describe('resolvedCombo()', () => {
         const store = useKeybindingStore();
         expect(store.resolvedCombo('not-a-real-action')).toBe('');
     });
+
+    it('畫線模式預設 E 為傳送帶、Q 為管道', () => {
+        const store = useKeybindingStore();
+        expect(store.resolvedCombo('drawBelt')).toBe('E');
+        expect(store.resolvedCombo('drawPipe')).toBe('Q');
+    });
+
+    it('重置視角預設 Home', () => {
+        const store = useKeybindingStore();
+        expect(store.resolvedCombo('resetView')).toBe('Home');
+    });
+
+    it('預設鍵位彼此不衝突', () => {
+        const combos = KEYBINDING_ACTIONS.map((action) => action.defaultCombo);
+        expect(new Set(combos).size).toBe(combos.length);
+    });
 });
 
 // ─── setBinding() ───────────────────────────────────────────────────────────────

@@ -21,11 +21,31 @@ describe('toMachineCardFormulas', () => {
         const recipes = getRecipesForMachine(crusher.name, crusher.modes[0]?.id);
         expect(formulas.length).toBe(recipes.length);
         expect(formulas.length).toBeGreaterThan(0);
-        expect(formulas[0]).toEqual({
+        expect(formulas[0]).toMatchObject({
             duration: recipes[0].timeSeconds,
             input: recipes[0].inputs.map((i) => ({ name: i.itemId, amount: i.quantity })),
             output: recipes[0].outputs.map((o) => ({ name: o.itemId, amount: o.quantity })),
         });
+    });
+
+    it('物品帶上遊戲圖示；查無對照的名稱不帶 image', () => {
+        const formulas = toMachineCardFormulas(machineOf('crusher'), undefined);
+        const items = formulas.flatMap((f) => [...f.input, ...f.output]);
+        expect(items.length).toBeGreaterThan(0);
+        expect(items.every((item) => typeof item.image === 'string')).toBe(true);
+        const fiber = toMachineCardFormulas(machineOf('refinery'), undefined)
+            .flatMap((f) => f.output)
+            .find((item) => item.name === '紫晶纖維');
+        expect(fiber?.image).toBeTruthy();
+    });
+
+    it('瓶裝素材名稱保留完整 id，圖示仍以瓶名查到', () => {
+        /** 瓶裝液體配方在灌裝機的氣液型態 */
+        const formulas = toMachineCardFormulas(machineOf('filling_machine'), 'gas_liquid_mode');
+        const items = formulas.flatMap((f) => [...f.input, ...f.output]);
+        const bottled = items.filter((item) => item.name?.startsWith('藍鐵瓶-'));
+        expect(bottled.length).toBeGreaterThan(0);
+        expect(bottled.every((item) => typeof item.image === 'string')).toBe(true);
     });
 
     it('沒有配方的物流元件回傳空陣列', () => {
