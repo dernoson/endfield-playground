@@ -173,6 +173,18 @@ useValidation(getTopology);
 /** 合併連續的拓撲與警示變動，使用最新快照重算。 */
 useFlowEngine(getTopology);
 
+/** 依管線 ID 提供引擎判定的品項。雙端接妥且有代號即可交給畫布，零速率也保留。 */
+const pipelineSourceItemIds = computed<ReadonlyMap<string, string>>(() => {
+    const itemIds = new Map<string, string>();
+    for (const connection of layoutStore.connections) {
+        if (!connection.from || !connection.to) continue;
+
+        const itemId = flowStore.edgeFlows.get(connection.id)?.itemId;
+        if (itemId) itemIds.set(connection.pipelineId, itemId);
+    }
+    return itemIds;
+});
+
 /** 將計算結果與警示轉成右欄的展示資料。 */
 const statsPanelProps = computed<StatsPanelProps>(() => {
     /** 直接看畫布設備，讓清空時立即切換文案並將券數歸零。 */
@@ -211,6 +223,7 @@ const statsPanelProps = computed<StatsPanelProps>(() => {
                 <div class="area-canvas">
                     <LayoutView
                         :selected-device-id="selectedDeviceId"
+                        :pipeline-source-item-ids="pipelineSourceItemIds"
                         @select-device="onSelectDevice"
                     />
                 </div>

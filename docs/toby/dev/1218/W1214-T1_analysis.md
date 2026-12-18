@@ -4,8 +4,8 @@
 
 | 驗收項 | 問題與證據 | 已確認的處理方式 |
 | --- | --- | --- |
-| V2 正在運作中 | `MainLayout` 已按設備實例 ID 讀取 `deviceRecipeLabels`。`toMachineCardProps` 將它放進 `selectedRecipe`，但 `regular` 分支呼叫 `toMachineCardFormulas` 時只傳機器與型態。配方列因此沒有 `isRunning`，卡片的既有置頂與標籤未觸發。 | 本次不修改 `toMachineCardProps.ts`，V2 記停點。週單只明列 Toby 負責該檔的 `depot-save` 分支。 |
-| V2 配方標籤撞名 | 引擎標籤只含第一個產出品項與秒數。現有資料有 8 組同機器、同型態的標籤碰撞。例如精煉爐用蕎花、砂葉、芽針製作碳塊，三筆都產生 `碳塊(2s)`，配方本身已有不同 ID。 | 本次擱置撞名處理。日後若使用現有標籤接線，只有唯一命中時掛標籤，撞名時各列維持原順序且無標籤。要精確支援撞名，需上游結果提供實際匹配的既有配方 ID。 |
+| V2 正在運作中 | `MainLayout` 已按設備實例 ID 讀取 `deviceRecipeLabels`。原本 `toMachineCardProps` 只將標籤放進 `selectedRecipe` 摘要，組裝配方列時缺少該值。 | 改依使用者確認的範圍，在 `regular` 分支把標籤傳給 `toMachineCardFormulas`，只標記唯一命中的列，沿用卡片的置頂。 |
+| V2 配方標籤撞名 | 引擎標籤只含第一個產出品項與秒數。現有資料有 8 組同機器、同型態的標籤碰撞。例如精煉爐用蕎花、砂葉、芽針製作碳塊，三筆都產生 `碳塊(2s)`，配方本身已有不同 ID。 | 撞名時各列維持原順序且無標籤。要精確支援撞名，需上游結果提供實際匹配的既有配方 ID。 |
 | V3 存貨口 | `sinkDeliveries` 依品項彙總所有 sink 的交付速率，沒有「存貨口設備 ID → 正在存入的品項」清單。 | 依工單記停點，`savingItems` 維持空清單。交付時說明缺欄位。 |
 | V1 源頭代號 | 完整連線以 `Connection.id` 查 `edgeFlows`，以 `pipelineId` 對應畫布管線。只接出料埠的懸空管線不產生拓撲邊。 | 兩端接好且有 `itemId` 就交代號，速率為 0 也交。只接出料埠、另一端懸空時整條無圖。Toby 傳到 `LayoutView`，MBD 負責接進 `GridCanvas` 和繪製。 |
 

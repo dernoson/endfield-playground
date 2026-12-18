@@ -95,11 +95,13 @@ interface SelectionBox {
     height: number;
 }
 
-/** 由 MainLayout 保存單選身分，容器只消費同一份選取資料，不另建旋轉目標。 */
+/** MainLayout 提供單選身分與各管線源頭的物品代號。 */
 const props = withDefaults(
     defineProps<{
         /** 目前選取的已放置設備；空值時旋轉快捷鍵不執行任何操作。 */
         readonly selectedDeviceId?: string | null;
+        /** 以管線 ID 索引引擎提供的源頭物品 ID，供 MBD 接入畫布。 */
+        readonly pipelineSourceItemIds?: ReadonlyMap<string, string>;
     }>(),
     { selectedDeviceId: null },
 );
