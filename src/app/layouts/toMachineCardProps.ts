@@ -34,7 +34,7 @@ function sourceOutputLines(device: PlacedDevice): string[] {
  * 組出卡片 props。
  * @param device 選中的設備實例
  * @param machine 設備的機器定義
- * @param selectedRecipe 引擎匹配到的配方名稱；尚未提供時卡片顯示 `-`
+ * @param selectedRecipe 引擎匹配到的配方標籤，供卡片摘要與可用配方比對
  * @returns 依設備性質決定 `type` 的卡片 props
  */
 export function toMachineCardProps(
@@ -76,6 +76,6 @@ export function toMachineCardProps(
         ...(selectedRecipe ? { selectedRecipe } : {}),
         /** 逐台的輸入物品需要引擎逐設備產耗，目前沒有，先顯示 `-` */
         inputItems: [],
-        formulas: toMachineCardFormulas(machine, device.machineMode),
+        formulas: toMachineCardFormulas(machine, device.machineMode, selectedRecipe),
     };
 }
