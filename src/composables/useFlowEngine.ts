@@ -1322,24 +1322,35 @@ export function calcItemSummary(graph: FlowGraph): ItemSummary[] {
 }
 
 /**
- * 收集這次運算匹配到的配方顯示名。
+ * 收集這次運算匹配到的配方識別與顯示名。
  *
  * 只收 `recipeMatched` 的加工機。源、存貨口與沒匹配到的設備不放入。
- * 字串用配方第一個產出的品項名與秒數。
+ * 配方識別取自配方資料，顯示名使用第一個產出的品項名與秒數。
  *
  * @param graph 已跑完 propagateFlows 的 FlowGraph
- * @returns deviceUid → `產出名(秒數s)`
+ * @returns 以設備實例 ID 索引的配方 ID 與顯示名
  */
-export function collectDeviceRecipeLabels(graph: FlowGraph): Map<string, string> {
-    const labels = new Map<string, string>();
+function collectDeviceRecipeMatches(graph: FlowGraph) {
+    const deviceMatchedRecipeIds = new Map<string, RecipeDef['id']>();
+    const deviceRecipeLabels = new Map<string, string>();
     for (const [uid, node] of graph.nodes) {
         if (!node.isValid || node.isSource || node.isSink || !node.recipeMatched) continue;
         const recipe = getRecipeForNode(node.machineType, node.recipeIndex, node.machineMode);
-        const itemId = recipe?.outputs[0]?.itemId;
-        if (!recipe || !itemId) continue;
-        labels.set(uid, `${itemId}(${recipe.timeSeconds}s)`);
+        if (!recipe) continue;
+        deviceMatchedRecipeIds.set(uid, recipe.id);
+        const itemId = recipe.outputs[0]?.itemId;
+        if (itemId) deviceRecipeLabels.set(uid, `${itemId}(${recipe.timeSeconds}s)`);
     }
-    return labels;
+    return { deviceMatchedRecipeIds, deviceRecipeLabels };
+}
+
+/**
+ * 取得既有格式的配方顯示名。
+ * @param graph 已跑完 propagateFlows 的 FlowGraph
+ * @returns 設備實例 ID → `產出名(秒數s)`
+ */
+export function collectDeviceRecipeLabels(graph: FlowGraph): Map<string, string> {
+    return collectDeviceRecipeMatches(graph).deviceRecipeLabels;
 }
 
 // ─── D9：runFlowEngine 主入口 ─────────────────────────────────────────────────
@@ -1377,7 +1388,7 @@ export async function runFlowEngine(topology?: TopologyResult): Promise<void> {
         const edgeFlowsMap = propagateFlows(sortedNodes, graph);
         detectCongestion(graph, edgeFlowsMap);
         const itemSummaryList = calcItemSummary(graph);
-        const deviceRecipeLabels = collectDeviceRecipeLabels(graph);
+        const { deviceMatchedRecipeIds, deviceRecipeLabels } = collectDeviceRecipeMatches(graph);
 
         // 計算物品輸入口（sink）實際接收量，供「總產出」面板使用
         const sinkDeliveriesMap = new Map<string, number>();
@@ -1421,6 +1432,7 @@ export async function runFlowEngine(topology?: TopologyResult): Promise<void> {
             totalPowerDemand,
             totalPowerSupply,
             deviceRecipeLabels,
+            deviceMatchedRecipeIds,
         };
         flowStore.applyResult(result);
     } catch (err) {

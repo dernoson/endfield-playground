@@ -34,13 +34,15 @@ function sourceOutputLines(device: PlacedDevice): string[] {
  * 組出卡片 props。
  * @param device 選中的設備實例
  * @param machine 設備的機器定義
- * @param selectedRecipe 引擎匹配到的配方標籤，供卡片摘要與可用配方比對
+ * @param selectedRecipe 引擎提供的配方顯示名，供卡片摘要
+ * @param matchedRecipeId 引擎實際匹配的配方 ID，供配方列標記
  * @returns 依設備性質決定 `type` 的卡片 props
  */
 export function toMachineCardProps(
     device: PlacedDevice,
     machine: Machine,
     selectedRecipe: string | undefined,
+    matchedRecipeId?: string,
 ): MachineCardProps {
     const base = {
         id: device.id,
@@ -76,6 +78,6 @@ export function toMachineCardProps(
         ...(selectedRecipe ? { selectedRecipe } : {}),
         /** 逐台的輸入物品需要引擎逐設備產耗，目前沒有，先顯示 `-` */
         inputItems: [],
-        formulas: toMachineCardFormulas(machine, device.machineMode, selectedRecipe),
+        formulas: toMachineCardFormulas(machine, device.machineMode, matchedRecipeId),
     };
 }

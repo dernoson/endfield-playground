@@ -4,7 +4,22 @@
 
 ## 2026-12-25 開發者回覆後的修訂方案
 
-規劃基準為 `dev/toby` 的 `88540d5`，工作樹乾淨。以下方案更新 V2 的對接與驗收條件。實作與測試待執行。
+本次以 `dev/toby` 的 `aaf4ab9` 為基準，只更新分析文件。實作與測試待執行。原[處理步驟](./W1214-T1_steps.md)第 4 步的管線函式抽取方案取消，第 5 步的測試與設定另列於下方。
+
+### V2 預計修改的 6 個正式程式檔案
+
+引擎特許限於前三個檔案的結果輸出。後三個檔案負責把識別傳到卡片。每個檔案只改表列內容。
+
+| 檔案 | 允許的變更 |
+| --- | --- |
+| `src/composables/useFlowEngine.ts` | 在既有配方收集階段讀取已匹配的 `recipe.id`，與摘要標籤一併交給引擎結果。 |
+| `src/types/flow.ts` | 僅在 `FlowEngineResult` 宣告 `deviceMatchedRecipeIds`。 |
+| `src/store/flowStore.ts` | 初始化、接收、替換、重設並公開設備與配方 ID 的對照表。 |
+| `src/app/layouts/MainLayout.vue` | 僅在選取設備的卡片資料組裝處，依設備實例 ID 讀取並傳遞配方 ID。保留原有管線 computed 和畫布 prop。 |
+| `src/app/layouts/toMachineCardProps.ts` | 分開傳遞摘要標籤與配方 ID，維持存貨口及取貨口行為。 |
+| `src/app/layouts/toMachineCardFormulas.ts` | 移除標籤反推與唯一命中判斷，直接比對配方 ID，保留原順序。 |
+
+不新增 `src/app/layouts/toPipelineSourceItemIds.ts`，不修改 `LayoutView.vue`、`RecipeRow.vue`、卡片排序、配方資料或畫布圖示。
 
 ### 配方識別與資料契約
 
@@ -17,8 +32,9 @@
 ### 範圍與測試安排
 
 - 引擎特許範圍涵蓋匹配結果的收集與輸出、`FlowEngineResult` 和 `flowStore` 接線。配方匹配、鏈路驗證、流量、堵塞與各項統計沿用現行邏輯。未接存貨口的設備沿用既有鏈路規則。
-- V1 的 `pipelineSourceItemIds` 規劃抽成 L2 純函式 `toPipelineSourceItemIds(connections, edgeFlows)`，由 `MainLayout` 的 computed 呼叫，沿用傳給 `LayoutView` 的既有 prop。完整連線以 `connection.id` 查品項，再以 `connection.pipelineId` 寫入結果。MBD 的畫布圖示與 V3 缺逐台存入欄位的停點沿用原工單分工。
-- 新增測試集中在 `docs/toby/test/layoutFlowWiring.test.ts`。現行 Vitest 使用預設測試路徑比對，驗證時確認 `pnpm test` 有收錄新檔。`tsconfig.app.json` 目前未涵蓋該目錄，補上 `docs/toby/test/**/*.ts` 以納入型別檢查。
+- 測試與設定依原單元測試需求及開發守則 A.12 另行處理，均不屬於引擎特許。本次不建立 `docs/toby/test/layoutFlowWiring.test.ts`，也不修改 `tsconfig.app.json`。後續補測試時需確認 Vitest 收錄新檔，並將 `docs/toby/test/**/*.ts` 納入型別檢查。
+- V2 逐一驗證蕎花、砂葉、芽針三筆同名的 `碳塊(2s)`，每次僅標記對應輸入的配方。未知 ID、未傳 ID 均不標記。驗證引擎只輸出有效且匹配的加工設備，排除源、匯、無效及未匹配節點，並確認重算與重設後不殘留舊 ID。
+- V1 保留 `MainLayout` 原有的 `pipelineSourceItemIds`。後續規劃以元件測試觀察 `LayoutView` 收到的 prop，避免在測試中複製映射邏輯。以不同的 `connection.id` 和 `pipelineId` 驗證多條管線各自對應、零速率保留、任一端懸空或無品項時省略。現有 Vitest 使用 Node 環境，尚待確認 Vue 單檔元件的載入方式。
 - 配方清單、引擎與管線的具體案例列於 [修訂執行順序](./W1214-T1_steps.md#2026-12-25-修訂執行順序)。
 
 ## 2026-12-18 原交付紀錄

@@ -39,32 +39,24 @@ function toFormulaItem(itemId: string, amount: number): FormulaItem {
  *
  * 配方只篩型態、不篩環境：卡片是「這台機器能做什麼」的總覽，環境限制由引擎在計算時判斷。
  * 物品圖示來自 `itemIcons`；查無圖示的物品不帶 `image`。
- * 引擎標籤可能對應多筆配方，只有唯一命中時才標記運作中，置頂交給卡片。
+ * 以引擎實際匹配的配方 ID 標記運作中，置頂交給卡片。
  *
  * @param machine 機器定義
  * @param machineMode 設備型態；缺省依 `modes[0]` 解釋（與引擎一致）
- * @param selectedRecipe 引擎依第一個產出品項和週期秒數組成的配方標籤
+ * @param matchedRecipeId 引擎實際匹配的配方 ID
  * @returns 依資料原順序排列的配方；沒有配方的機型（如物流元件）回傳空陣列
  */
 export function toMachineCardFormulas(
     machine: Machine,
     machineMode: string | undefined,
-    selectedRecipe?: string,
+    matchedRecipeId?: string,
 ): Formula[] {
     const modeId = machine.modes.length > 0 ? getMachineMode(machine, machineMode).id : undefined;
     const recipes = getRecipesForMachine(machine.name, modeId);
-    const matches = selectedRecipe
-        ? recipes.filter(({ outputs, timeSeconds }) => {
-              const itemId = outputs[0]?.itemId;
-              return itemId && `${itemId}(${timeSeconds}s)` === selectedRecipe;
-          })
-        : [];
-    const runningRecipe = matches.length === 1 ? matches[0] : undefined;
-
     return recipes.map((recipe) => ({
         duration: recipe.timeSeconds,
         input: recipe.inputs.map((item) => toFormulaItem(item.itemId, item.quantity)),
         output: recipe.outputs.map((item) => toFormulaItem(item.itemId, item.quantity)),
-        ...(recipe === runningRecipe ? { isRunning: true } : {}),
+        ...(recipe.id === matchedRecipeId ? { isRunning: true } : {}),
     }));
 }

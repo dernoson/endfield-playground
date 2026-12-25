@@ -77,7 +77,12 @@ const selectedMachineCard = computed<MachineCardProps | null>(() => {
     const machine = getMachineById(device.machineType);
     if (!machine) return null;
     /** 使用設備實例 ID，以區分同機型各自匹配到的配方。 */
-    return toMachineCardProps(device, machine, flowStore.deviceRecipeLabels?.get(device.id));
+    return toMachineCardProps(
+        device,
+        machine,
+        flowStore.deviceRecipeLabels?.get(device.id),
+        flowStore.deviceMatchedRecipeIds.get(device.id),
+    );
 });
 
 /**
