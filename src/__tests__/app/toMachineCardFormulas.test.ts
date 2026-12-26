@@ -51,4 +51,46 @@ describe('toMachineCardFormulas', () => {
     it('沒有配方的物流元件回傳空陣列', () => {
         expect(toMachineCardFormulas(machineOf('splitter'), undefined)).toEqual([]);
     });
+
+    it('配方 id 命中時只標記該列，順序與其他欄位不變', () => {
+        const crusher = machineOf('crusher');
+        const recipes = getRecipesForMachine(crusher.name, crusher.modes[0]?.id);
+        /** 取最後一筆，確認標記不會改動順序；置頂由卡片負責。 */
+        const target = recipes.length - 1;
+        expect(target).toBeGreaterThan(0);
+        const plain = toMachineCardFormulas(crusher, undefined);
+        const marked = toMachineCardFormulas(crusher, undefined, recipes[target].id);
+        expect(marked).toEqual(
+            plain.map((formula, index) =>
+                index === target ? { ...formula, isRunning: true } : formula,
+            ),
+        );
+    });
+
+    it.each([
+        ['未傳入', undefined],
+        ['查無此配方', 'unknown_recipe'],
+        ['屬於其他機器', 'refinery_p_81e181b9f1_0'],
+    ])('配方 id %s時，各列都不標記', (_case, matchedRecipeId) => {
+        const formulas = toMachineCardFormulas(machineOf('crusher'), undefined, matchedRecipeId);
+        expect(formulas.length).toBeGreaterThan(0);
+        expect(formulas.some((formula) => formula.isRunning)).toBe(false);
+    });
+
+    it.each(['蕎花', '砂葉', '芽針'])(
+        '精煉爐三筆產出與週期相同的碳塊配方：以%s為原料時只標中該筆',
+        (material) => {
+            const refinery = machineOf('refinery');
+            const carbonRecipes = getRecipesForMachine(refinery.name, refinery.modes[0]?.id).filter(
+                (recipe) => recipe.outputs[0]?.itemId === '碳塊' && recipe.timeSeconds === 2,
+            );
+            expect(carbonRecipes).toHaveLength(3);
+            const matched = carbonRecipes.find((recipe) => recipe.inputs[0]?.itemId === material);
+            const running = toMachineCardFormulas(refinery, undefined, matched?.id).filter(
+                (formula) => formula.isRunning,
+            );
+            expect(running).toHaveLength(1);
+            expect(running[0].input.map((item) => item.name)).toEqual([material]);
+        },
+    );
 });

@@ -17,6 +17,7 @@ import { useValidationStore } from '@/store/validationStore';
 import type { PlacedDevice } from '@/types/layout';
 import { getMachineById } from '@/data/machines';
 import { toMachineCardProps } from './toMachineCardProps';
+import { toPipelineSourceItemIds } from './toPipelineSourceItemIds';
 import { useFlowEngine } from '@/composables/useFlowEngine';
 import { useValidation } from '@/composables/useValidation';
 import { useDragScroll } from '@/composables/useDragScroll';
@@ -179,16 +180,9 @@ useValidation(getTopology);
 useFlowEngine(getTopology);
 
 /** 依管線 ID 提供引擎判定的品項。雙端接妥且有代號即可交給畫布，零速率也保留。 */
-const pipelineSourceItemIds = computed<ReadonlyMap<string, string>>(() => {
-    const itemIds = new Map<string, string>();
-    for (const connection of layoutStore.connections) {
-        if (!connection.from || !connection.to) continue;
-
-        const itemId = flowStore.edgeFlows.get(connection.id)?.itemId;
-        if (itemId) itemIds.set(connection.pipelineId, itemId);
-    }
-    return itemIds;
-});
+const pipelineSourceItemIds = computed<ReadonlyMap<string, string>>(() =>
+    toPipelineSourceItemIds(layoutStore.connections, flowStore.edgeFlows),
+);
 
 /** 將計算結果與警示轉成右欄的展示資料。 */
 const statsPanelProps = computed<StatsPanelProps>(() => {
