@@ -22,8 +22,12 @@ jobs:
               with:
                   # 判斷 tag 是否在 master 上需要完整歷史
                   fetch-depth: 0
-                  # 後續會執行第三方套件，不把可寫入的 token 留在 git 設定中
-                  persist-credentials: false
+
+            # 後續會執行第三方套件，不把可寫入的 token 留在 git 設定中。
+            # 不用 checkout 的 persist-credentials: false：repo 內有未登記於 .gitmodules 的
+            # submodule 項目，會使它的清除步驟失敗並中止整個 job
+            - name: Remove persisted token
+              run: git config --local --unset-all http.https://github.com/.extraheader
 
             # push.tags 無法同時限制分支，因此在此檢查
             - name: Verify tag is on master
