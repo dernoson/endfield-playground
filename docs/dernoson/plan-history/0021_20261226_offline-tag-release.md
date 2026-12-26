@@ -102,6 +102,12 @@ dev server 與 Storybook 開發模式仍於線上取得圖示。以樣板字串�
 
 Release 頁面的實際呈現須等首次推送 tag 才能確認。
 
+### O11 · 2026-12-26 08:50:28+08:00 — 首次推送 tag 觸發成功，但 checkout 失敗
+
+#115 以 `4cfbbd5` 合入 `master`，`v1.0.0-beta.1` 打在該 commit 並推送。workflow 有觸發（run 51924064121），但在 checkout 步驟失敗，沒有建立 release。
+
+原因是 `docs/paper/endfield-playground` 為 submodule 項目，卻沒有 `.gitmodules`。`persist-credentials: false` 會在 checkout 內執行 `git submodule foreach`，因此以 128 結束。本機 clone 可重現；移除該項目後即正常。O9 的模擬只執行 `run` 步驟，沒有涵蓋 `actions/checkout`，所以沒有發現。
+
 ## 待辦
 
 ### 1 決定離線包的交付形式
@@ -178,7 +184,7 @@ production build 不得出現任何 `src/app/dev/` 的 chunk；`pnpm dev` 的 `/
 
 - **state:** 實作中
 - **needs:** 0021#3、0021#6
-- **basis:** → O5、O9
+- **basis:** → O5、O9、O11
 
 workflow 第一步須驗證 tag 指向的 commit 已包含於 `origin/master`，不符即中止，不進入打包。`push.tags` 觸發條件本身無法限制分支，因此必須明確檢查。
 
