@@ -13,6 +13,7 @@ import { resolveConnections } from '@/utils/layout/resolveConnections';
 import type { LayoutSnapshot } from '@/types/layout';
 import type { ValidationContext } from '@/types/validation';
 import * as machineData from '@/data/machines';
+import { getRecipesForMachine } from '@/data/products';
 import { plans } from '@/data/plans';
 import { useCanvasStore } from '@/store/canvasStore';
 import { useHistoryStore } from '@/store/historyStore';
@@ -323,6 +324,58 @@ describe('正式 layout 產耗接線', () => {
         expect(flow.sinkDeliveries.get('晶體外殼')).toBe(30);
         expect(flow.deliveryTicketTotal).toBe(1800);
         expect(flow.totalPowerDemand).toBe(10);
+    });
+
+    it.each(['蕎花', '砂葉', '芽針'])(
+        '同名碳塊配方以%s為原料時，只為精煉爐輸出該筆配方 id',
+        async (material) => {
+            const snapshot = productionSnapshot();
+            snapshot.devices[0]!.primaryOutput = material;
+            snapshot.devices[1]!.machineType = 'refinery';
+            snapshot.devices[1]!.machineMode = 'base_mode';
+            useLayoutStore().loadSnapshot(snapshot);
+            scope.run(startLayoutWiring);
+            await vi.advanceTimersByTimeAsync(150);
+
+            const flow = useFlowStore();
+            /** 三種原料的顯示名相同，只有配方 id 能分辨。 */
+            expect(flow.deviceRecipeLabels.get('crusher')).toBe('碳塊(2s)');
+            const expected = getRecipesForMachine('精煉爐', 'base_mode').find(
+                (recipe) =>
+                    recipe.outputs[0]?.itemId === '碳塊' && recipe.inputs[0]?.itemId === material,
+            );
+            expect(expected).toBeDefined();
+            /** 比對整份結果，一併確認源與匯沒有輸出。 */
+            expect([...flow.deviceMatchedRecipeIds]).toEqual([['crusher', expected!.id]]);
+        },
+    );
+
+    it('原料不符或鏈路失效後不輸出配方 id，也不殘留前次結果', async () => {
+        const layout = useLayoutStore();
+        layout.loadSnapshot(productionSnapshot());
+        scope.run(startLayoutWiring);
+        await vi.advanceTimersByTimeAsync(150);
+        const flow = useFlowStore();
+        expect(flow.deviceMatchedRecipeIds.has('crusher')).toBe(true);
+
+        /** 管線完整，但粉碎機沒有吃這項原料的配方，引擎會把它列為無效。 */
+        layout.setDevicePrimaryOutput('src', '源石粉末', 30);
+        await nextTick();
+        await vi.advanceTimersByTimeAsync(150);
+        expect(flow.invalidChainUids.has('crusher')).toBe(true);
+        expect(flow.deviceMatchedRecipeIds.size).toBe(0);
+
+        layout.setDevicePrimaryOutput('src', '源礦', 30);
+        await nextTick();
+        await vi.advanceTimersByTimeAsync(150);
+        expect(flow.deviceMatchedRecipeIds.has('crusher')).toBe(true);
+
+        /** 拆掉通往輸入口的管線，粉碎機成為無效節點。 */
+        layout.removePipeline('p2');
+        await nextTick();
+        await vi.advanceTimersByTimeAsync(150);
+        expect(flow.invalidChainUids.has('crusher')).toBe(true);
+        expect(flow.deviceMatchedRecipeIds.size).toBe(0);
     });
 
     it('空 layout 清除上次產線的結果，且不雙寫 editorStore', async () => {

@@ -302,4 +302,6 @@ export interface FlowEngineResult {
      * 源、存貨口與沒匹配到的設備不在表裡。
      */
     deviceRecipeLabels: Map<string, string>;
+    /** 設備實例 ID → 實際匹配的配方 ID；舊結果可省略，由 store 視為空。 */
+    deviceMatchedRecipeIds?: Map<string, RecipeDef['id']>;
 }

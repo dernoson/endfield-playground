@@ -17,6 +17,7 @@ import { useValidationStore } from '@/store/validationStore';
 import type { PlacedDevice } from '@/types/layout';
 import { getMachineById } from '@/data/machines';
 import { toMachineCardProps } from './toMachineCardProps';
+import { toPipelineSourceItemIds } from './toPipelineSourceItemIds';
 import { useFlowEngine } from '@/composables/useFlowEngine';
 import { useValidation } from '@/composables/useValidation';
 import { useDragScroll } from '@/composables/useDragScroll';
@@ -77,7 +78,12 @@ const selectedMachineCard = computed<MachineCardProps | null>(() => {
     const machine = getMachineById(device.machineType);
     if (!machine) return null;
     /** 使用設備實例 ID，以區分同機型各自匹配到的配方。 */
-    return toMachineCardProps(device, machine, flowStore.deviceRecipeLabels?.get(device.id));
+    return toMachineCardProps(
+        device,
+        machine,
+        flowStore.deviceRecipeLabels?.get(device.id),
+        flowStore.deviceMatchedRecipeIds.get(device.id),
+    );
 });
 
 /**
@@ -173,6 +179,11 @@ useValidation(getTopology);
 /** 合併連續的拓撲與警示變動，使用最新快照重算。 */
 useFlowEngine(getTopology);
 
+/** 依管線 ID 提供引擎判定的品項。雙端接妥且有代號即可交給畫布，零速率也保留。 */
+const pipelineSourceItemIds = computed<ReadonlyMap<string, string>>(() =>
+    toPipelineSourceItemIds(layoutStore.connections, flowStore.edgeFlows),
+);
+
 /** 將計算結果與警示轉成右欄的展示資料。 */
 const statsPanelProps = computed<StatsPanelProps>(() => {
     /** 直接看畫布設備，讓清空時立即切換文案並將券數歸零。 */
@@ -211,6 +222,7 @@ const statsPanelProps = computed<StatsPanelProps>(() => {
                 <div class="area-canvas">
                     <LayoutView
                         :selected-device-id="selectedDeviceId"
+                        :pipeline-source-item-ids="pipelineSourceItemIds"
                         @select-device="onSelectDevice"
                     />
                 </div>

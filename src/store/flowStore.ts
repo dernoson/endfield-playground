@@ -4,6 +4,7 @@ import type {
     EdgeFlow,
     ItemSummary,
     FlowEngineResult,
+    RecipeDef,
     TicketCurrency,
     TicketCurrencyRate,
     TicketUnitPrice,
@@ -66,6 +67,9 @@ export const useFlowStore = defineStore('flow', () => {
 
     /** 這次運算匹配到的配方顯示名。key 是設備 uid。沒跑過計算時為空。 */
     const deviceRecipeLabels = ref(new Map<string, string>());
+
+    /** 本次實際匹配的配方 ID，以設備實例 ID 索引。 */
+    const deviceMatchedRecipeIds = ref(new Map<string, RecipeDef['id']>());
 
     // ── 物品輸入口交付量 ──────────────────────────────────────────────────────
     /** itemId → 流入物品輸入口（sink）的速率（個/min），代表產線實際交付量 */
@@ -227,6 +231,7 @@ export const useFlowStore = defineStore('flow', () => {
         nodeEfficiencies.value = new Map();
         itemSummary.value = [];
         deviceRecipeLabels.value = new Map();
+        deviceMatchedRecipeIds.value = new Map();
         sinkDeliveries.value = new Map();
         congestedEdges.value = new Set();
         invalidChainUids.value = new Set();
@@ -276,6 +281,7 @@ export const useFlowStore = defineStore('flow', () => {
         nodeEfficiencies.value = payload.nodeEfficiencies;
         itemSummary.value = payload.itemSummary;
         deviceRecipeLabels.value = payload.deviceRecipeLabels;
+        deviceMatchedRecipeIds.value = payload.deviceMatchedRecipeIds ?? new Map();
         sinkDeliveries.value = payload.sinkDeliveries;
         congestedEdges.value = payload.congestedEdges;
         invalidChainUids.value = payload.invalidChainUids;
@@ -302,6 +308,8 @@ export const useFlowStore = defineStore('flow', () => {
         itemSummary,
         /** 這次運算匹配到的配方顯示名。key 是設備 uid */
         deviceRecipeLabels,
+        /** 本次實際匹配的配方 ID，以設備實例 ID 索引。 */
+        deviceMatchedRecipeIds,
         /** itemId → 流入物品輸入口（sink）的速率（個/min），代表產線實際交付量 */
         sinkDeliveries,
         /** 堵塞的 connectionUid 集合（isCongested = true 的邊） */
