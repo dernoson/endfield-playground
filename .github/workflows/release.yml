@@ -1,0 +1,79 @@
+name: Release
+
+# 推送 v* tag 時打包離線版，並建立 draft release。
+# draft 只有具 push 權限的成員看得到；是否公開由管理者在 GitHub 上手動決定。
+on:
+    push:
+        tags: ['v*']
+
+permissions:
+    contents: write
+
+concurrency:
+    group: release-${{ github.ref }}
+    cancel-in-progress: false
+
+jobs:
+    release:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v5
+              with:
+                  # 判斷 tag 是否在 master 上需要完整歷史
+                  fetch-depth: 0
+                  # 後續會執行第三方套件，不把可寫入的 token 留在 git 設定中
+                  persist-credentials: false
+
+            # push.tags 無法同時限制分支，因此在此檢查
+            - name: Verify tag is on master
+              run: |
+                  if ! git merge-base --is-ancestor HEAD origin/master; then
+                    echo "::error::$GITHUB_REF_NAME 指向的 commit 不在 master 上，中止發佈"
+                    exit 1
+                  fi
+
+            - name: Setup pnpm
+              uses: pnpm/action-setup@v5
+
+            - name: Setup Node.js
+              uses: actions/setup-node@v5
+              with:
+                  node-version-file: '.nvmrc'
+
+            - name: Install dependencies
+              run: pnpm install --frozen-lockfile
+
+            - name: Type check
+              run: pnpm type-check
+
+            - name: Lint check
+              run: pnpm lint-check
+
+            - name: Format check
+              run: pnpm format-check
+
+            - name: Test
+              run: pnpm test
+
+            - name: Build offline package
+              run: pnpm build:offline "$GITHUB_REF_NAME"
+
+            # 不使用 upload-artifact：公開 repo 的 artifact 任何登入 GitHub 的人都能下載
+            - name: Create draft release
+              env:
+                  GH_TOKEN: ${{ github.token }}
+              run: |
+                  if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+                    echo "::error::$GITHUB_REF_NAME 的 release 已存在，不覆寫"
+                    exit 1
+                  fi
+                  gh release create "$GITHUB_REF_NAME" \
+                    "dist-offline/endfield-playground-$GITHUB_REF_NAME.html" \
+                    --repo "$GITHUB_REPOSITORY" \
+                    --verify-tag \
+                    --draft \
+                    --prerelease \
+                    --title "$GITHUB_REF_NAME" \
+                    --notes-file .github/release-notes.md \
+                    --generate-notes

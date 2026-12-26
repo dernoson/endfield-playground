@@ -11,6 +11,8 @@ import { computed } from 'vue';
 import type { BaseRegion } from '@/store/canvasStore';
 
 const props = defineProps<{
+    /** 標題旁顯示的版本字樣，原樣顯示 */
+    version: string;
     /** 目前選中的基地區域；`null` 為自由畫布 */
     baseRegion: BaseRegion;
     /** 是否有可復原的操作 */
@@ -102,9 +104,9 @@ const ROUND_BUTTON_UI = {
                 終末地集成工業模擬器
             </p>
             <p
-                class="absolute top-[25px] left-[347px] text-[12px] leading-[14px] font-light text-[#a4a4a4]"
+                class="absolute top-[25px] right-[8px] text-[12px] leading-[14px] font-light whitespace-nowrap text-[#a4a4a4]"
             >
-                ver1.0.0
+                {{ version }}
             </p>
         </div>
 

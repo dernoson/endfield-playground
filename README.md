@@ -86,6 +86,30 @@
     git checkout -b dev/<name>
     ```
 
+### 6 發佈內測版 (dernoson)
+
+內測版是一個 HTML 檔，雙擊即可離線使用，不含 `/dev` 頁面。推送 tag 後由 GitHub Actions 打包。
+
+1. 確認要發佈的內容已合入 `master`。tag 打在其他 branch 的 commit 上不會發佈。
+2. 打 tag 並推送，格式固定為 `v<major>.<minor>.<patch>-beta.<n>`，畫面上的版本字樣會跟著 tag 走：
+    ```bash
+    git checkout master
+    git pull
+    git tag v1.0.0-beta.1
+    git push origin v1.0.0-beta.1
+    ```
+3. 等 [Actions](https://github.com/dernoson/endfield-playground/actions/workflows/release.yml) 的 `Release` 跑完，到 [Releases](https://github.com/dernoson/endfield-playground/releases) 下載 draft 中的 HTML 試開。
+4. draft 只有具 push 權限的成員登入後看得到，內測人員可直接從該處下載。按下 Publish 後，任何人都能下載。
+
+打包失敗時，修正並合入 `master` 後改用下一個 beta 編號，不要重複使用同一個 tag。
+
+想在本機先試打包，執行以下指令，產物在 `dist-offline/`：
+```bash
+pnpm build:offline v1.0.0-beta.1
+```
+
+給內測人員的開啟說明寫在 [.github/release-notes.md](./.github/release-notes.md)，會自動附在每次的 Release。
+
 ## 團隊分工
 
 ### L1 (dernoson / aaaaa)
@@ -126,6 +150,7 @@
 │  ├─ work_dispatch/   # 每週派工：每人一份工單
 │  └─ <個人代號>/      # 個人筆記、開發紀錄、設計稿
 ├─ public/             # 原樣對外提供的靜態資源（favicon、icon）
+├─ scripts/            # 離線包打包 script
 ├─ spec/               # 給工作人員看的功能規格（CR-01～CR-11）
 ├─ src/                # 前端主要程式碼
 │  ├─ __tests__/       # Vitest 單元測試，路徑鏡射 src/
@@ -141,5 +166,6 @@
 │  ├─ types/           # 跨模組共用型別
 │  └─ utils/           # 純函式工具：幾何、埠、佈局與連線規則
 ├─ tutorial/           # 新手教學（GitHub 操作、Storybook 使用）
+├─ vite/               # 自訂的 Vite plugin（圖示內嵌、單一 HTML）
 └─ README.md
 ```
