@@ -2,10 +2,11 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import ui from '@nuxt/ui/vite'
 import path from 'node:path'
+import { inlineLucideIcons } from './vite/inlineLucideIcons'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [vue(), ui()],
+  plugins: [vue(), ui(), inlineLucideIcons()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),

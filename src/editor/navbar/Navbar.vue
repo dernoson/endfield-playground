@@ -32,6 +32,12 @@ const viewport = useViewportControls();
 /** 匯入／匯出結果提示 */
 const toast = useToast();
 
+/**
+ * 頂欄版本字樣。離線包打包時由發佈 tag 注入（`v1.0.0-beta.1` 顯示為 `ver1.0.0-beta.1`），
+ * 其餘環境沒有對應的發佈版本，顯示 `dev`。
+ */
+const VERSION_LABEL = import.meta.env.VITE_APP_VERSION?.replace(/^v/, 'ver') ?? 'dev';
+
 /** 匯出檔名 */
 const EXPORT_FILE_NAME = 'factory-layout.json';
 
@@ -104,6 +110,7 @@ fileDialog.onChange(async (files) => {
 
 <template>
     <AppHeader
+        :version="VERSION_LABEL"
         :base-region="baseRegion"
         :can-undo="historyStore.canUndo"
         :can-redo="historyStore.canRedo"
