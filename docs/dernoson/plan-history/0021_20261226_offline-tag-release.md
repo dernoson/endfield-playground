@@ -2,7 +2,7 @@
 
 - **prev:** —
 - **skill:** plan-history v3
-- **status:** in-progress
+- **status:** done
 
 ## 主題簡述
 
@@ -108,6 +108,14 @@ Release 頁面的實際呈現須等首次推送 tag 才能確認。
 
 原因是 `docs/paper/endfield-playground` 為 submodule 項目，卻沒有 `.gitmodules`。`persist-credentials: false` 會在 checkout 內執行 `git submodule foreach`，因此以 128 結束。本機 clone 可重現；移除該項目後即正常。O9 的模擬只執行 `run` 步驟，沒有涵蓋 `actions/checkout`，所以沒有發現。
 
+### O12 · 2026-12-26 08:55:37+08:00 — v1.0.0-beta.2 發佈成功，附件實測通過
+
+checkout 修正以 #116（`7bae904`）合入 `master`，推送 `v1.0.0-beta.2` 後 workflow 全部步驟通過（run 51924447147），建立標記為 pre-release 的 draft，附件 25.9 MB。未登入時從 API 查不到該 release。
+
+下載該附件，於 Chrome 與 Edge 斷網以 `file://` 開啟，擺放、復原、重做、匯出、重新整理後匯入藍圖皆正常，無外部請求，console 無錯誤。Firefox 與 Safari 待內測人員回饋。
+
+`v1.0.0-beta.1` 的 tag 保留，沒有對應的 release。
+
 ## 待辦
 
 ### 1 決定離線包的交付形式
@@ -182,21 +190,23 @@ production build 不得出現任何 `src/app/dev/` 的 chunk；`pnpm dev` 的 `/
 
 ### 7 tag 觸發的 GitHub Actions workflow
 
-- **state:** 實作中
+- **state:** 完成
 - **needs:** 0021#3、0021#6
-- **basis:** → O5、O9、O11
+- **basis:** → O5、O11、O12
 
 workflow 第一步須驗證 tag 指向的 commit 已包含於 `origin/master`，不符即中止，不進入打包。`push.tags` 觸發條件本身無法限制分支，因此必須明確檢查。
 
 推送者不在 workflow 內限制，由使用者以 GitHub tag ruleset（`v*`）保護。
 
-任一檢查失敗就不得建立 Release。遠端實跑須等使用者指示推送 tag。
+任一檢查失敗就不得建立 Release。
 
 **沿革**
 
 - H1 · 2026-12-26 決斷 —— tag 必須打在 `master` 上才有效；push 與 tag 須使用者明確指示（使用者）
 - H2 · 2026-12-26 決斷 —— workflow 不限制推送者，由 GitHub 端的 tag 保護處理（使用者）
 - H3 · 2026-12-26 落地 —— workflow 完成並於容器內模擬通過，待首次推送 tag 實測 → O9
+- H4 · 2026-12-26 決斷 —— 修正 checkout 後改用 `v1.0.0-beta.2`（使用者）
+- H5 · 2026-12-26 落地 —— GitHub 上實跑成功，附件實測通過 → O12
 
 ### 8 發佈步驟與內測開啟說明
 
